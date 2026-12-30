@@ -1,0 +1,23 @@
+# ChatGPT Sites has a separate checkout. Netlify rebuilds dist from source.
+/economic-atlas/
+/.openai/
+/.netlify/
+
+# Local notes, exports and credentials
+/建设计划.md
+*.zip
+*.tar
+*.tar.gz
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+/.aws/
+/.codex/
+/.agents/
+
+node_modules/
+__pycache__/
+.DS_Store
+Thumbs.db

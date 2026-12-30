@@ -1,0 +1,414 @@
+'use strict';
+const {page,base}=document.body.dataset;
+const $=q=>document.querySelector(q), $$=q=>[...document.querySelectorAll(q)];
+const regions=['亚洲','欧洲','非洲','北美洲','南美洲','大洋洲'];
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const db=new Map(countries.map(x=>[x.id,{...x,path:x.region+'/'+x.name+'.html',...profiles[x.id]}]));
+for(const [id,x] of Object.entries(profiles)) if(x.parent)db.set(id,{id,...x});
+const all=countries.map(x=>db.get(x.id));
+const children=x=>[...db.values()].filter(y=>y.parent===x.id);
+const link=(x,txt=esc(x.name))=>`<a href="${esc(base+x.path)}">${txt}</a>`;
+const source=(name,url)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`;
+const priority=x=>focusList.includes(x.id);
+const tags=x=>(x.sectors||[]).map(s=>s[0]);
+const companies=x=>(x.firms||[]).map(id=>firms[id]);
+const matches=(x,q)=>[x.name,x.en,x.id,x.iso,x.region,...tags(x),...companies(x).flatMap(f=>f.slice(0,4)),...children(x).map(y=>y.name)].join(' ').toLowerCase().includes(q.toLowerCase());
+const digits=(n,d=2)=>n.toLocaleString('zh-CN',{maximumFractionDigits:d});
+const usd=n=>n==null?'—':n>=1e12?digits(n/1e12)+' 万亿':n>=1e8?digits(n/1e8)+' 亿':digits(n/1e4)+' 万';
+const percent=n=>n==null?'—':digits(n,2)+'%';
+const pop=n=>n==null?'—':n>=1e8?digits(n/1e8)+' 亿':n>=1e4?digits(n/1e4)+' 万':digits(n);
+const metrics={gdp:['GDP 总量',usd,[1e10,1e11,5e11,2e12],['< 100 亿','100 亿','1,000 亿','5,000 亿','2 万亿以上'],'美元'],growth:['实际增速',percent,[0,2,4,6],['< 0%','0%','2%','4%','6% 以上'],''],industry:['工业占比',percent,[15,25,35,45],['< 15%','15%','25%','35%','45% 以上'],'']};
+const wb=[['GDP（现价美元）','NY.GDP.MKTP.CD'],['人口','SP.POP.TOTL'],['GDP 实际增速','NY.GDP.MKTP.KD.ZG'],['农林渔业','NV.AGR.TOTL.ZS'],['工业（含建筑业）','NV.IND.TOTL.ZS'],['服务业','NV.SRV.TOTL.ZS']];
+const sources=()=>wb.map(([s,id])=>source(s,'https://data.worldbank.org/indicator/'+id)).join('　');
+const nav=[['map','index.html','世界地图'],['summary','汇总.html','国家汇总'],['industries','产业.html','产业名录'],['companies','企业.html','重点企业'],['compare','对比.html','国家对比'],['plan','编制计划.html','编制计划']];
+const logo='<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="14"/><ellipse cx="16" cy="16" rx="7" ry="14"/><path d="M2 16h28M5 8q11 5 22 0M5 24q11-5 22 0"/><circle cx="22" cy="10" r="3.6" fill="#df9144" stroke="white"/></svg>';
+document.body.innerHTML=`<header><div class="wrap"><a class="brand" href="${base}index.html">${logo}全球经济发展名录</a><nav>${nav.map(([id,path,title])=>`<a class="${page===id?'active':''}" href="${base+path}">${title}</a>`).join('')}</nav></div></header><main class="wrap"></main><footer class="wrap">全球经济发展名录　/　2024 年跨国数据 · 世界银行 WDI　<a href="${base}编制计划.html#sources">数据来源与范围</a></footer>`;
+const main=$('main');
+function searchBox(){return `<label class="search"><svg viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="搜索国家、地区、产业或企业" placeholder="搜索国家、地区、产业或企业"></label>`}
+function filters(){return `<div class="regions">${['全球',...regions].map((r,i)=>`<button class="${i?'':'on'}" data-r="${r}">${r}</button>`).join('')}</div>`}
+const compare=key=>(a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||a.name.localeCompare(b.name,'zh');
+// Place names in screen pixels, independent of the map projection and zoom.
+function nameLayout(width,height,size,boxes=[]){
+ const ctx=document.createElement('canvas').getContext('2d');
+ ctx.font='600 '+size+'px '+getComputedStyle(document.body).fontFamily;
+ return (name,x,y,offset=false,far=false)=>{
+  if(x<0||x>width||y<0||y>height)return;
+  const w=ctx.measureText(name).width/2+4,h=size*.65+2;
+  const options=[[0,0],[w+5,0],[-w-5,0],[0,-h-5],[0,h+5]];
+  if(far)for(let i of [-1,1])for(let j of [1,-1])options.push([i*(w+6),j*(2*h+3)],[0,j*(3*h+4)]);
+  for(const [dx,dy] of options.slice(offset?1:0,far?undefined:offset?5:1)){
+   const a=x+dx,b=y+dy;
+   if(a<w||a>width-w||b<h||b>height-h||boxes.some(([l,t,r,d])=>a+w>l&&a-w<r&&b+h>t&&b-h<d))continue;
+   boxes.push([a-w,b-h,a+w,b+h]);
+   return [a,b];
+  }
+ };
+}
+function mapPage(){
+ main.innerHTML=`<section class="intro"><div><div class="kicker">ECONOMIC ATLAS　 /　 2024</div><h1>世界经济地图</h1><p>点击国家浏览省市和经济概况。滚轮缩放，拖动平移。</p></div>
+ <div class="switch">${Object.entries(metrics).map(([k,[label]])=>`<button class="${k==='gdp'?'on':''}" data-key="${k}">${label}</button>`).join('')}</div></section>
+ <section class="layout"><article class="atlas">${filters()}<div id="viewport">${worldSVG}<div class="controls"><button aria-label="放大" title="放大">+</button><button aria-label="缩小" title="缩小">−</button><button aria-label="复位" title="复位">⟲</button></div><div id="tip" hidden></div></div><div id="legend"></div></article>
+ <aside>${searchBox()}<div class="listHead"></div><div id="list"></div></aside></section>
+ <section class="trail"><div><b>区域研究样本</b><small>产业与企业资料已收录中国、广东和深圳样本</small></div><div>${['CHN','CN-GD','CN-GD-SZ'].map(k=>link(db.get(k))).join(' <span>→</span> ')} </div><a class="more" href="汇总.html">全部 ${all.length} 国</a></section>`;
+ const svg=$('#viewport svg'),plane=$('#plane'),tip=$('#tip'),pieces=$$('.land [data-id]'),labels=$$('[data-label]');
+ const dots=new Map($$('.land circle').map(p=>[p.dataset.id,p]));
+ const names=labels.map(l=>{
+   const id=l.dataset.label;
+   l.dataset.id=id;
+   return {l,id,x:+l.getAttribute('x'),y:+l.getAttribute('y'),min:+l.dataset.scale};
+ });
+ const leaders=document.createElementNS(svg.namespaceURI,'path');
+ leaders.setAttribute('class','leaders');
+ plane.insertBefore(leaders,svg.querySelector('.labels'));
+ const palette=['#d4e6dc','#a6cfc2','#6eaf9f','#34887e','#125753'];
+ let region='全球',key='gdp',z=1,tx=0,ty=0,drag=null,active='';
+ function bucket(x){return x[key]==null?-1:metrics[key][2].filter(n=>x[key]>=n).length}
+ function paint(){
+   const [name,format,_,ticks,unit]=metrics[key];
+   const colors=key==='growth'?['#d89a70',...palette.slice(1)]:palette;
+   for(const p of pieces){let x=db.get(p.dataset.id);p.style.fill=colors[bucket(x)]||'#c7cdd0';p.style.opacity=region==='全球'||region===x.region?1:0.24}
+   $('#legend').innerHTML=`<b>${name}${unit?' / '+unit:' / %'}</b>${ticks.map((t,i)=>`<span><i style="background:${colors[i]}"></i>${t}${i>0&&i<4?' 起':''}</span>`).join('')}<span><i style="background:#c7cdd0"></i>缺数</span>`;
+   listing();
+ }
+ function listing(){
+   const q=$('input').value.trim();
+   const results=[...db.values()].filter(x=>(region==='全球'||x.region===region||(!x.region&&region===ancestor(x).region))&&(!x.parent||q)&&matches(x,q)).sort(compare(key));
+   $('.listHead').innerHTML=`<b>${q?'匹配结果':region+' · 国家'} ${results.length}</b><span>${metrics[key][0]}${key==='gdp'?' / 美元':''} ↓</span>`;
+   $('#list').innerHTML=results.map((x,i)=>`<a data-id="${x.id}" href="${esc(x.path)}"><small>${String(i+1).padStart(2,'0')}</small><strong>${esc(x.name)}</strong><span>${x.parent?'地方档案':metrics[key][1](x[key])}</span></a>`).join('')||'<p>没有匹配项，请切换到全球或更换关键词。</p>';
+   $('#list').scrollTop=0;
+ }
+ function position(){
+   tx=Math.max(1200*(1-z),Math.min(0,tx));ty=Math.max(555*(1-z),Math.min(0,ty));
+   plane.setAttribute('transform',`translate(${tx} ${ty}) scale(${z})`);
+   const {width,height}=svg.getBoundingClientRect(),s=Math.min(width/1200,height/555);
+   if(!s)return;
+   const size=width<550?12:Math.min(16,12+Math.log2(z));
+   const ox=(width-s*1200)/2,oy=(height-s*555)/2,k=s*z;
+   const reserved=[];
+   if(z>=4)for(const p of names){
+     if(!dots.has(p.id))continue;
+     const a=ox+(p.x*z+tx)*s,b=oy+(p.y*z+ty)*s;
+     reserved.push([a-4,b-4,a+4,b+4]);
+   }
+   const place=nameLayout(width,height,size,reserved),lines=[];
+   for(const {l,id,x,y,min} of names){
+     const a=ox+(x*z+tx)*s,b=oy+(y*z+ty)*s;
+     const dot=dots.has(id);
+     const threshold=min===5?4:min>=3?min*.76:min;
+     const pos=z>=threshold&&(region==='全球'||db.get(id).region===region)&&place(l.textContent,a,b,dot,z>=4);
+     l.style.display=pos?'':'none';
+     if(!pos)continue;
+     const u=x+(pos[0]-a)/k,v=y+(pos[1]-b)/k;
+     l.setAttribute('x',u);l.setAttribute('y',v);
+     if(u!==x||v!==y)lines.push('M'+x+','+y+'L'+u+','+v);
+   }
+   svg.querySelector('.labels').style.fontSize=size/k+'px';
+   leaders.setAttribute('d',lines.join(''));
+   for(const c of dots.values())c.setAttribute('r',Math.min(5,2+z*.6)/k);
+   tip.hidden=true;
+ }
+ function zoom(f,x=600,y=277){let n=Math.min(64,Math.max(1,z*f));tx=x-(x-tx)*n/z;ty=y-(y-ty)*n/z;z=n;position()}
+ new ResizeObserver(position).observe(svg);
+ const points={'全球':[1,600,278],'亚洲':[2,890,229],'非洲':[2,662,311],'北美洲':[1.85,252,174],'南美洲':[2,405,389],'欧洲':[4,648,130],'大洋洲':[2.15,1050,408]};
+ function go(r){
+   region=r;let [k,x,y]=points[r];z=k;tx=600-x*k;ty=277-y*k;position();
+   $$('[data-r]').forEach(b=>b.classList.toggle('on',b.dataset.r===r));paint()
+ }
+ $$('[data-r]').forEach(b=>b.onclick=()=>go(b.dataset.r));
+ $$('[data-key]').forEach(b=>b.onclick=()=>{key=b.dataset.key;$('.switch .on').classList.remove('on');b.classList.add('on');paint()});
+ $$('.controls button').forEach((b,i)=>b.onclick=()=>i===2?go('全球'):zoom(i?1/1.55:1.55));
+ $('input').oninput=listing;
+ $('input').onkeydown=e=>{if(e.key==='Enter')$('#list a')?.click()};
+ function highlight(id){
+  if(id!==active){for(const p of pieces)p.classList.toggle('hot',p.dataset.id===id);active=id}
+  tip.hidden=true;
+ }
+ $('#list').onpointerover=e=>highlight(e.target.closest('a')?.dataset.id);
+ $('#list').onpointerleave=()=>highlight('');
+ const coords=e=>new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+ svg.onwheel=e=>{e.preventDefault();let {x,y}=coords(e);zoom(e.deltaY>0?0.8:1.25,x,y)};
+ svg.onpointerdown=e=>{if(e.button!==0||drag)return;svg.setPointerCapture(e.pointerId);drag={p:coords(e),id:e.target.dataset.id,tx,ty,ptr:e.pointerId,moved:false};tip.hidden=true};
+ svg.onpointermove=e=>{
+  if(drag){
+    if(e.pointerId!==drag.ptr)return;
+    const p=coords(e),dx=p.x-drag.p.x,dy=p.y-drag.p.y;
+    if(Math.hypot(dx,dy)>5)drag.moved=true;
+    if(drag.moved){tx=drag.tx+dx;ty=drag.ty+dy;position()}return
+  }
+  const id=e.target.dataset.id;highlight(id);
+  if(!id||e.pointerType==='touch')return;
+  const x=db.get(id),rect=$('#viewport').getBoundingClientRect();
+  tip.innerHTML=`<b>${esc(x.name)}</b>　${x.id}<br>${metrics[key][0]}　${x[key]==null?'暂无数据':metrics[key][1](x[key])+metrics[key][4]}`;
+  tip.hidden=false;tip.style.left=Math.min(rect.width-tip.offsetWidth-6,e.clientX-rect.left+12)+'px';tip.style.top=Math.max(0,e.clientY-rect.top-tip.offsetHeight-10)+'px'
+ };
+ svg.onpointerup=e=>{if(drag?.ptr!==e.pointerId)return;const {id,moved}=drag;drag=null;if(id&&!moved)location.href=db.get(id).path};
+ svg.onpointercancel=()=>{drag=null}; svg.onpointerleave=()=>highlight('');
+ const r=decodeURIComponent(location.hash.slice(1));go(regions.includes(r)?r:'全球')
+}
+function ancestor(x){while(x.parent)x=db.get(x.parent);return x}
+
+function summaryPage(){
+ main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY DIRECTORY　 /　 2024</div><h1>国家汇总</h1><p>${all.length} 个国家　 /　 ${all.filter(x=>x.gdp!=null).length} 个有 GDP 数据　 /　 ${all.filter(x=>x.sectors?.length).length} 个有产业资料　 /　 ${all.filter(priority).length} 个拟重点研究</p></div>${searchBox()}</section>
+ <section class="sheet"><div class="toolbar">${filters()}<select aria-label="研究范围"><option>全部档案</option><option>拟重点研究</option><option>已有产业资料</option><option>待补产业</option></select></div>
+ <div class="scroll"><table><thead><tr>${[['name','国家'],['region','大洲'],['gdp','GDP / 美元'],['growth','实际增速'],['pop','人口'],['industry','工业占比']].map(([k,t])=>`<th><button data-sort="${k}">${t}</button></th>`).join('')}<th>产业 / 企业</th><th>档案进度</th></tr></thead><tbody></tbody></table></div><p id="count"></p></section>`;
+ let region='全球',key='gdp',direction=-1;
+ function render(){
+  const q=$('input').value.trim(),i=$('select').selectedIndex;
+  const data=all.filter(x=>(region==='全球'||x.region===region)&&[true,priority(x),x.sectors?.length,!x.sectors?.length][i]&&(!q||matches(x,q)||[...db.values()].some(y=>y.parent&&ancestor(y).id===x.id&&matches(y,q))));
+  data.sort((a,b)=>a[key]==null?b[key]==null?0:1:b[key]==null?-1:direction*(typeof a[key]==='string'?a[key].localeCompare(b[key],'zh'):a[key]-b[key]));
+  $$('[data-sort]').forEach(b=>b.dataset.arrow=b.dataset.sort===key?direction<0?' ↓':' ↑':' ↕');
+  $('tbody').innerHTML=data.map(x=>`<tr><td>${link(x)}${priority(x)?'<em>重点</em>':''}</td><td>${x.region}</td><td>${usd(x.gdp)}</td><td>${percent(x.growth)}</td><td>${pop(x.pop)}</td><td>${percent(x.industry)}</td><td>${x.sectors?esc(tags(x).join('、'))+'<br><small>'+esc(companies(x).map(y=>y[0]).join('、'))+'</small>':'—'}</td><td>${esc(x.status||'待补产业')}</td></tr>`).join('')||'<tr><td colspan="8">没有匹配国家，请修改筛选条件。</td></tr>';
+  $('#count').textContent='共 '+data.length+' 个国家　 ·　 工业含建筑业，占比以 GDP 为分母。破折号表示缺数或尚未录入。';
+  $('.scroll').scrollTop=0
+ }
+ $$('[data-sort]').forEach(b=>b.onclick=()=>{direction=key===b.dataset.sort?-direction:['name','region'].includes(b.dataset.sort)?1:-1;key=b.dataset.sort;render()});
+ $$('[data-r]').forEach(b=>b.onclick=()=>{$('.regions .on').classList.remove('on');b.classList.add('on');region=b.dataset.r;render()});
+ $('input').oninput=render;$('select').onchange=render;render()
+}
+function detail(x){
+ let crumbs=[],y=x;
+ while(y.parent){y=db.get(y.parent);crumbs.unshift(link(y))}
+ const sub=children(x),root=ancestor(x);
+ const mapRegion=!x.parent||x.parent===root.id;
+ const statistics=`<section class="panel"><div class="subhead"><h2>经济概况</h2><small>2024 年 · 世界银行</small></div>
+ <div class="stats">${[['GDP / 现价美元',usd(x.gdp)],['实际 GDP 增速',percent(x.growth)],['总人口 / 人',pop(x.pop)]].map(([t,n])=>`<div>${t}<b>${n}</b></div>`).join('')}</div><h3>行业增加值占 GDP 比重</h3>
+ ${[['农林渔业',x.agri],['工业（含建筑业）',x.industry],['服务业',x.services]].map(([t,n])=>`<div class="bar"><span>${t}</span><div><i style="width:${Math.min(100,n??0)}%"></i></div><b>${percent(n)}</b></div>`).join('')}
+ <small>各项独立统计，合计可能不等于 100%。缺失项用「—」标记。</small>
+ <details><summary>查看指标来源</summary>${sources()}</details></section>`;
+ const study=x.sectors?`<section class="panel"><div class="subhead"><h2>支柱产业研究</h2><small>${x.year} 年 · ${esc(x.status)}</small></div><p>${esc(x.intro)} <a href="#s1">[1]</a></p>
+ ${x.sectors.map(([name,value,desc,n])=>`<div class="sector"><h3>${esc(name)} <span>${esc(value)}</span></h3><p>${esc(desc)} <a href="#s${n}">[${n}]</a></p></div>`).join('')}
+ <h2 class="company">重点企业</h2>${companies(x).map(([name,en,sector,role,url])=>`<div class="firm"><b>${source(name,url)} <small>${esc(en)}</small></b><span>${esc(sector)} · ${esc(role)}</span></div>`).join('')}
+ <p class="note">${esc(x.note)}</p>
+ <h3>资料来源</h3>${x.sources.map(([name,url],i)=>`<div class="ref" id="s${i+1}">[${i+1}] ${source(name,url)}</div>`).join('')}</section>`:
+ `<section class="panel empty"><h2>支柱产业与重点企业</h2><p>待调研。先核对行业增加值、出口额或就业规模，再按产业链环节选择代表企业。</p><a href="${base}编制计划.html">查看录入标准</a></section>`;
+ main.classList.add('narrow');
+ main.innerHTML=`<div class="crumb"><a href="${base}index.html">世界地图</a>　/　<a href="${base}index.html#${root.region}">${root.region}</a>　/　${crumbs.map(c=>c+'　/　').join('')}${esc(x.name)}</div>
+ <section class="intro"><div><div class="kicker">${esc(x.id)}　 /　 ${esc(x.en||'地方经济档案')}</div><h1>${esc(x.name)}${priority(x)?'<em>拟重点研究</em>':''}</h1></div>
+ ${sub.length?`<div class="drill">下级地区　${sub.map(y=>link(y,esc(y.name)+'')).join('　')}</div>`:''}</section>
+ ${mapRegion?'<section id="countryMap" class="panel">正在载入地区地图…</section>':''}${x.parent?'':statistics}${study}`;
+ if(mapRegion){
+  const script=document.createElement('script');
+  script.src=base+'assets/regions/'+root.id+'.js';
+  script.onload=()=>{
+    const rows=window.atlasRegions.filter(r=>!x.parent||r[0]===x.name);
+    if(rows.length)countryMap(root,rows,x);
+    else $('#countryMap').remove();
+  };
+  script.onerror=()=>$('#countryMap').textContent='无法加载地图，请检查地区数据文件。';
+  document.head.append(script);
+ }
+}
+// Data rows contain the display name, alternate name, anchor x/y, SVG path and children.
+// Point-only rows use the same coordinates as their parent boundary.
+function countryMap(country,rows,profile){
+ const host=$('#countryMap');
+ const units=rows.map(([name,en,x,y,d,places],i)=>{
+   const unit={name,en,x,y,d,i,archive:children(country).find(r=>r.name===name)};
+   unit.places=places.map(([name,en,x,y,d],j)=>({name,en,x,y,d,i,j,archive:unit.archive&&children(unit.archive).find(r=>r.name===name)}));
+   return unit;
+ });
+ const single=units.length===1;
+ const scope=country.id==='CHN'?'省级地区':'地区';
+ host.innerHTML=`<div class="mapHead"><h2>地区地图</h2><div class="mapCrumbs"></div></div>
+ <div class="geoGrid"><div class="geoView">
+ <svg aria-label="${esc(profile.name)}地区地图"><g class="shapes"></g><g class="markers"></g><g class="labels"></g></svg>
+ <div class="controls"><button title="放大" aria-label="放大">+</button><button title="缩小" aria-label="缩小">−</button><button title="复位" aria-label="复位">⟲</button></div>
+ <div class="hoverName" hidden></div></div>
+ <div class="geoSide"><label class="search"><input type="search" aria-label="查找地区或城市" placeholder="查找地区或城市"></label>
+ <div class="geoTitle"></div><div class="geoList"></div></div></div>
+ <div class="geoStatus" aria-live="polite"></div>`;
+ const svg=host.querySelector('svg'),shapes=svg.querySelector('.shapes'),markers=svg.querySelector('.markers'),labels=svg.querySelector('.labels');
+ const search=host.querySelector('input'),list=host.querySelector('.geoList'),tip=host.querySelector('.hoverName');
+ const palette=['#a9d5c5','#76b6a9','#c7e3d5','#8bc5bc','#b6d9d2'];
+ let province=single?units[0]:null,city=null,items,points,box,w,h,k,tx,ty,min,drag,hover;
+ const key=r=>r.j==null?'r'+r.i:'c'+r.i+'-'+r.j;
+ const lookup=target=>{
+   const tag=target.closest('[data-place]')?.dataset.place;
+   if(!tag)return;
+   const [i,j]=tag.slice(1).split('-');
+   return j==null?units[i]:units[i].places[j];
+ };
+ const label=r=>esc(r.name);
+ const shortName=r=>country.id==='CHN'&&r.j==null?r.name.replace(/(壮族|回族|维吾尔)?自治区$|特别行政区$|[省市]$/,''):r.name;
+ const button=r=>`<button data-place="${key(r)}">${label(r)}</button>`;
+ function listing(){
+   const q=search.value.trim().toLowerCase();
+   const match=r=>[r.name,r.en].some(v=>v.toLowerCase().includes(q));
+   let results=province?items:[...items].sort((a,b)=>a.name.localeCompare(b.name,'zh'));
+   if(q){
+     results=units.flatMap(r=>[...(!single&&match(r)?[r]:[]),...r.places.filter(match)]);
+     results.sort((a,b)=>Number(b.i===province?.i)-Number(a.i===province?.i));
+   }
+   $('.geoTitle').textContent=(q?'匹配结果':province?(points?'城市与城镇':'市 / 区县'):scope)+' · '+results.length;
+   list.innerHTML=results.map(r=>`<button data-place="${key(r)}" class="${r===city?'chosen':''}">
+     <span>${label(r)}${q&&r.j!=null&&!single?'<small>'+label(units[r.i])+'</small>':''}</span>
+     ${r.archive?'<small>有档案</small>':''}<span aria-hidden="true">${r===city?'✓':'›'}</span></button>`).join('')||
+     (q?'<p>未找到匹配地区</p>':'<p>暂未收录该地区的城市点位。</p>');
+   list.scrollTop=0;
+   const chosen=list.querySelector('.chosen');
+   if(chosen)list.scrollTop=chosen.offsetTop-list.offsetTop-list.clientHeight/2;
+ }
+ function status(){
+   const current=city||province;
+   $('.mapCrumbs').innerHTML=(single?label(profile):province?'<button data-back="all">全国</button>':'全国')+
+     (!single&&province?'　/　'+(city?button(province):label(province)):'')+(city?'　/　'+label(city):'');
+   $('.geoStatus').innerHTML=current?
+    `<div><b>${label(current)}</b> ${esc(current.en)}${current.archive&&current.archive!==profile?'　'+link(current.archive,'查看经济档案 →'):city?'　<small>暂无独立经济档案</small>':''}</div>`+
+    (city?'<button data-back="unit">返回'+(single?'全图':label(province))+'</button>':single?'':'<button data-back="all">返回全国</button>'):
+    '<span>点击地图或列表选择地区，再查看城市。颜色仅用于区分地区。</span>';
+ }
+ function render(){
+   items=province?province.places:units;
+   points=!!province&&!items[0]?.d;
+   const areas=points?[province]:items;
+   shapes.innerHTML=areas.map((r,i)=>`<path d="${r.d}" fill="${points?'#b6dacc':palette[i%palette.length]}" ${points?'':`data-place="${key(r)}"`}/>`).join('');
+   box=shapes.getBBox();
+   if(!points)for(const p of shapes.children){
+     const b=p.getBBox();
+     lookup(p).span=Math.min(b.width,b.height);
+   }
+   status();listing();fit();
+ }
+ function fit(){
+   w=svg.clientWidth;h=svg.clientHeight;
+   if(!w||!h)return;
+   svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+   min=Math.min((w-44)/box.width,(h-46)/box.height);
+   let bounds=box;
+   // Start on the mainland. Outlying areas remain reachable by zoom and list.
+   if(!province&&['USA','FRA','PRT','ESP','NOR','NZL','AUS'].includes(country.id)){
+     const core=[...shapes.children].filter(el=>{
+       const r=lookup(el);
+       return !/阿拉斯加|夏威夷|法属圭亚那|马提尼克|瓜德罗普|留尼汪|马约特|亚速尔|马德拉|加那利|查塔姆/.test(r.name);
+     }).map(el=>el.getBBox());
+     const x=Math.min(...core.map(b=>b.x)),y=Math.min(...core.map(b=>b.y));
+     bounds={x,y,width:Math.max(...core.map(b=>b.x+b.width))-x,height:Math.max(...core.map(b=>b.y+b.height))-y};
+   }
+   k=Math.min((w-44)/bounds.width,(h-46)/bounds.height);
+   tx=w/2-(bounds.x+bounds.width/2)*k;ty=h/2-(bounds.y+bounds.height/2)*k;
+   if(city&&points){tx=w/2-city.x*k;ty=h/2-city.y*k}
+   draw();
+ }
+ function draw(){
+   tip.hidden=true;
+   const clamp=(t,start,length,size)=>Math.min(size*.78-start*k,Math.max(size*.22-(start+length)*k,t));
+   tx=clamp(tx,box.x,box.width,w);ty=clamp(ty,box.y,box.height,h);
+   shapes.setAttribute('transform',`translate(${tx} ${ty}) scale(${k})`);
+   const size=w<440?12:13,boxes=[w<440?[0,h-40,110,h]:[0,h-122,50,h]];
+   const place=nameLayout(w,h,size,boxes);
+   const names=[],dots=[],occupied=[],later=[],lines=[];
+   const ordered=city?[city,...items.filter(r=>r!==city)]:items;
+   for(const r of ordered){
+     const a=tx+r.x*k,b=ty+r.y*k;
+     if(a<0||b<0||a>w||b>h)continue;
+     const selected=r===city;
+     const attrs=`data-place="${key(r)}" class="${selected?'chosen':''}"`;
+     const dot=points||r.span*k<10;
+     if(dot){
+       if(occupied.some(([x,y])=>Math.hypot(x-a,y-b)<15)||boxes.some(([l,t,u,v])=>a>l-4&&a<u+4&&b>t-4&&b<v+4))continue;
+       occupied.push([a,b]);
+       boxes.push([a-4,b-4,a+4,b+4]);
+       dots.push(`<circle ${attrs} cx="${a}" cy="${b}" r="${selected?6:4}"/>`);
+     }
+     const text=shortName(r),pos=place(text,a,b,dot);
+     if(pos)names.push(`<text ${attrs} x="${pos[0]}" y="${pos[1]}">${esc(text)}</text>`);
+     else if(!points&&items.length<=55)later.push({attrs,text,a,b});
+   }
+   for(const {attrs,text,a,b} of later){
+     const pos=place(text,a,b,true,true);
+     if(!pos)continue;
+     lines.push('M'+a+','+b+'L'+pos[0]+','+pos[1]);
+     names.push(`<text ${attrs} x="${pos[0]}" y="${pos[1]}">${esc(text)}</text>`);
+   }
+   markers.innerHTML='<path class="leaders" d="'+lines.join('')+'"/>'+dots.join('');
+   labels.style.fontSize=size+'px';
+   labels.innerHTML=names.join('');
+   for(const p of shapes.children)p.classList.toggle('chosen',!!city&&lookup(p)===city);
+ }
+ function select(r){
+   const next=r&&units[r.i];
+   const changed=province!==next;
+   province=next;city=r?.j==null?null:r;search.value='';
+   hover=null;tip.hidden=true;
+   if(changed||!city){render();return}
+   status();listing();
+   const px=tx+k*city.x,py=ty+k*city.y;
+   if(points||px<50||px>w-50||py<25||py>h-25){tx=w/2-k*city.x;ty=h/2-k*city.y}
+   draw();
+ }
+ function zoom(f,x=w/2,y=h/2){
+   const next=Math.min(min*256,Math.max(min,k*f));
+   tx=x-(x-tx)*next/k;ty=y-(y-ty)*next/k;k=next;draw();
+ }
+ search.oninput=listing;
+ search.onkeydown=e=>{if(e.key==='Enter')list.querySelector('button')?.click()};
+ host.onclick=e=>{
+   const b=e.target.closest('button');
+   if(!b)return;
+   if(b.dataset.back)select(b.dataset.back==='unit'?province:null);
+   else if(lookup(b))select(lookup(b));
+ };
+ host.querySelectorAll('.controls button').forEach((b,i)=>b.onclick=()=>i===2?fit():zoom(i?1/1.5:1.5));
+ svg.onwheel=e=>{
+   e.preventDefault();
+   const rect=svg.getBoundingClientRect();
+   zoom(e.deltaY>0?.8:1.25,e.clientX-rect.left,e.clientY-rect.top);
+ };
+ function highlight(r){
+   if(r===hover)return;
+   hover=r;
+   for(const el of svg.querySelectorAll('.over'))el.classList.remove('over');
+   if(r)for(const el of svg.querySelectorAll('[data-place="'+key(r)+'"]'))el.classList.add('over');
+ }
+ list.onpointerover=e=>highlight(lookup(e.target));
+ list.onpointerleave=()=>highlight(null);
+ svg.onpointerdown=e=>{
+   if(e.button!==0||drag)return;
+   drag={x:e.clientX,y:e.clientY,tx,ty,r:lookup(e.target),id:e.pointerId};
+   svg.setPointerCapture(e.pointerId);tip.hidden=true;
+ };
+ svg.onpointermove=e=>{
+   if(drag){
+     if(e.pointerId!==drag.id)return;
+     const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+     if(Math.hypot(dx,dy)>5)drag.moved=true;
+     if(drag.moved){tx=drag.tx+dx;ty=drag.ty+dy;draw()}
+     return;
+   }
+   const r=lookup(e.target);highlight(r);
+   tip.hidden=!r||e.pointerType==='touch';
+   if(tip.hidden)return;
+   const rect=svg.getBoundingClientRect();
+   tip.textContent=r.name;
+   tip.style.left=Math.min(w-tip.offsetWidth-5,e.clientX-rect.left+10)+'px';
+   tip.style.top=Math.max(0,e.clientY-rect.top-tip.offsetHeight-12)+'px';
+ };
+ svg.onpointerup=e=>{
+   if(drag?.id!==e.pointerId)return;
+   const {r,moved}=drag;drag=null;
+   if(!moved&&r)select(r);
+ };
+ svg.onpointercancel=()=>{drag=null};
+ svg.onpointerleave=()=>{tip.hidden=true;highlight(null)};
+ render();
+ new ResizeObserver(fit).observe(svg);
+}
+
+function plan(){
+ main.classList.add('narrow');
+ main.innerHTML=`<section class="intro"><div><div class="kicker">EDITORIAL GUIDE</div><h1>编制计划</h1><p>先完成可比较的国家档案，再逐层补充地方产业与企业。</p></div><a href="建设计划.md">打开维护手册</a></section>
+ <article class="panel guide">
+ <h2>01　校准样本</h2><p>沿 ${link(db.get('CHN'))} ${link(db.get('CN-GD'))} ${link(db.get('CN-GD-SZ'))} 检查层级。再试写德国、巴西，分别检验制造业和资源型产业的证据是否充分。</p>
+ <h2>02　分批完成国家基础档</h2><p>每批 5 国。每国选 2–4 个有证据的支柱产业、3–6 家代表企业，分别记录行业权重、企业业务、所在地、年份与出处。资料不足的国家保留缺项。按每周一批估算，195 国共需 39 批。</p>
+ <h2>03　深化重点国家</h2><p>暂按经济规模、产业特色和区域覆盖选取以下国家，顺序可调整。</p><div class="pick">${focusList.map(id=>link(db.get(id))).join('')}</div>
+ <p>每国选 5–8 条产业链，优先覆盖 10–20 家企业。补充上游原料、关键工序、下游市场、主要产区、出口依赖和近五年变化。每个核心结论至少有一项规模证据。</p>
+ <h2>04　拓展省州和城市</h2><p>每个重点国家先选 2–3 个经济区或省州，每区挑选 1–2 个产业城市。分别标注企业总部、生产基地和研发中心。直辖市、城市国家可以跳过不适用的层级。</p>
+ <h2>05　检查与更新</h2><p>每批核对来源、币种和单位，检查跨层级重复计数。每季度核对企业变动，每年统一刷新跨国数据并保留上一年快照。</p>
+ <h2 id="sources">范围与数据来源</h2>
+ <p>国家页的地区边界与地名来自 ${source('Natural Earth 1:10m','https://www.naturalearthdata.com/downloads/10m-cultural-vectors/')}、${source('阿里云 DataV 地图选择器','https://datav.aliyun.com/portal/school/atlas/area_selector')}，城镇点位另参考 ${source('GeoNames','https://www.geonames.org/export/')}（${source('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')}）。数据按国家拆分，简化边界并整理中文名。各地行政层级和资料年份不同，部分区划沿用旧版，城市点位不代表完整辖区。地区颜色仅用于导航。</p>
+ <p>首版采用联合国 193 个会员国与 2 个观察员国，教廷条目以梵蒂冈展示。按六个有人常住的大洲归档，中美洲与加勒比归北美洲，俄罗斯归欧洲，土耳其、塞浦路斯归亚洲。地图边界只用于导航，未单列的地区不单独统计。</p>
+ <p>${source('会员国','https://www.un.org/en/about-us/member-states')}　${source('观察员国','https://www.un.org/en/about-us/non-member-states')}　${source('联合国 M49','https://unstats.un.org/unsd/methodology/m49/overview/')}</p>
+ <p>世界银行 World Development Indicators，2024 年数据，接口版本日期 2026-12-16。现价美元用于比较经济规模，实际增速以不变价计算。工业包含建筑业。按各来源统计范围展示，未加总其他地区数据。</p><p>${sources()}</p>
+ <p>底图采用 ${source('Natural Earth','https://www.naturalearthdata.com/about/terms-of-use/')}（经 ${source('world-atlas 2.0.2','https://github.com/topojson/world-atlas')} 转换），Natural Earth I 投影。部分小国用圆点表示，放大后可分辨。国家索引和定位参考 ${source('world-countries 5.1.0','https://github.com/mledoze/countries')}（${source('ODbL 1.0','https://opendatacommons.org/licenses/odbl/1-0/')}），中文名称经本地化整理。世界银行指标遵循${source('原数据使用条款','https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets')}。</p></article>`
+}
+if(page==='map')mapPage();else if(page==='summary')summaryPage();else if(page==='plan')plan();else if(page==='companies'||page==='industries')catalog(page==='companies');else if(page==='compare')comparison();else detail(db.get(page));
