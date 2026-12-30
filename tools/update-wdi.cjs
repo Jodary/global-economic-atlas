@@ -6,7 +6,7 @@ const run = require('node:util').promisify(execFile);
 global.window = {};
 require('../data/countries.js');
 const years = Array.from({length:10}, (_,i)=>2016+i);
-const defaultYear = 2024;
+const defaultYear = years.at(-1);
 // key, WDI series, Chinese name, unit, section
 const fields = [
   ['gdp','NY.GDP.MKTP.CD','GDP','现价美元','经济规模'],

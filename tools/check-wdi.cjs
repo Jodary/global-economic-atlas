@@ -10,7 +10,7 @@ assert.deepEqual(window.countries.map(({path,...rest})=>rest),countries);
 const {fields,years,defaultYear}=wdi;
 assert.equal(countries.length,195);
 assert.equal(new Set(countries.map(x=>x.id)).size,countries.length);
-assert.ok(years.includes(defaultYear));
+assert.equal(defaultYear,years.at(-1),'默认年份应为快照中的最新年份');
 assert.ok(years.every((y,i)=>Number.isInteger(y)&&y===years[0]+i));
 assert.equal(new Set(fields.map(f=>f[0])).size,fields.length);
 assert.equal(new Set(fields.map(f=>f[1])).size,fields.length);
