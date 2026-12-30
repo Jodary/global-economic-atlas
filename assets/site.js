@@ -5,9 +5,30 @@ const regions=['亚洲','欧洲','非洲','北美洲','南美洲','大洋洲'];
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const db=new Map(countries.map(x=>[x.id,{...x,path:x.region+'/'+x.name+'.html',...profiles[x.id]}]));
 for(const [id,x] of Object.entries(profiles)) if(x.parent)db.set(id,{id,...x});
+const regionalGroups=window.regional?.groups||[];
+for(const {parent,rows} of regionalGroups)for(const {id,name,en,mapNames} of rows){
+ if(!db.has(id))db.set(id,{id,name,en,mapNames,parent,path:db.get(parent).path+'?area='+id});
+}
+const covers=(area,name)=>area.mapNames?area.mapNames.includes(name):area.name===name;
+const regionalCountries=new Set(regionalGroups.map(g=>g.parent));
+const query=new URLSearchParams(location.search);
+const area=db.get(query.get('area'));
+const detailID=area?.parent===page?area.id:page;
 const all=countries.map(x=>db.get(x.id));
-const children=x=>[...db.values()].filter(y=>y.parent===x.id);
-const link=(x,txt=esc(x.name))=>`<a href="${esc(base+x.path+'?year='+year)}">${txt}</a>`;
+if(page==='map')for(const {code,parent,name,part} of Object.values(window.chinaCities||{})){
+ if(![...db.values()].some(y=>y.parent===parent&&y.name===name)){
+   const id='city-'+code;
+   db.set(id,{id,parent,name,path:db.get('CHN').path+'?part='+part+'&town='+encodeURIComponent(name)});
+ }
+}
+const childrenByParent=new Map();
+for(const x of db.values())if(x.parent){
+ if(!childrenByParent.has(x.parent))childrenByParent.set(x.parent,[]);
+ childrenByParent.get(x.parent).push(x);
+}
+const children=x=>childrenByParent.get(x.id)||[];
+const yearPath=x=>x.path+(x.path.includes('?')?'&':'?')+'year='+year;
+const link=(x,txt=esc(x.name))=>`<a href="${esc(base+yearPath(x))}">${txt}</a>`;
 const source=(name,url)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`;
 const priority=x=>focusList.includes(x.id);
 const tags=x=>(x.sectors||[]).map(s=>s[0]);
@@ -28,8 +49,8 @@ function setYear(value){
  for(const x of all)for(const [k] of fields)x[k]=x.series[k][years.indexOf(year)];
 }
 setYear(year);
-function yearChoice(){
- return `<label class="year">数据年份 <select aria-label="数据年份" id="year">${years.slice().reverse().map(y=>`<option ${year===y?'selected':''} value="${y}">${y} 年</option>`).join('')}</select></label>`;
+function yearChoice(id='year',label='数据年份'){
+ return `<label class="year">${label} <select aria-label="${label}" id="${id}">${years.slice().reverse().map(y=>`<option ${year===y?'selected':''} value="${y}">${y} 年</option>`).join('')}</select></label>`;
 }
 function syncLinks(){
  for(const a of $$('a[href]')){
@@ -80,7 +101,7 @@ const nav=[['map','index.html','世界地图'],['summary','汇总.html','国家�
 const logo='<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="14"/><ellipse cx="16" cy="16" rx="7" ry="14"/><path d="M2 16h28M5 8q11 5 22 0M5 24q11-5 22 0"/><circle cx="22" cy="10" r="3.6" fill="#df9144" stroke="white"/></svg>';
 document.body.innerHTML=`<header><div class="wrap"><a class="brand" href="${base}index.html">${logo}全球经济发展名录</a><nav>${nav.map(([id,path,title])=>`<a class="${page===id?'active':''}" href="${base+path}">${title}</a>`).join('')}</nav></div></header><main class="wrap"></main><footer class="wrap">全球经济发展名录　/　${period} 年跨国数据 · 世界银行 WDI　<a href="${base}编制计划.html#sources">数据来源与范围</a></footer>`;
 const main=$('main');
-function searchBox(){return `<label class="search"><svg viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="搜索国家、地区、产业或企业" placeholder="搜索国家、地区、产业或企业"></label>`}
+function searchBox(){return `<label class="search"><svg viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="搜索国家、省市、产业或企业" placeholder="搜索国家、省市、产业或企业"></label>`}
 function filters(){return `<div class="regions">${['全球',...regions].map((r,i)=>`<button class="${i?'':'on'}" data-r="${r}">${r}</button>`).join('')}</div>`}
 const compare=key=>(a,b)=>(b[key]??-Infinity)-(a[key]??-Infinity)||a.name.localeCompare(b.name,'zh');
 // Place names in screen pixels, independent of the map projection and zoom.
@@ -101,11 +122,11 @@ function nameLayout(width,height,size,boxes=[]){
  };
 }
 function mapPage(){
- main.innerHTML=`<section class="intro"><div><div class="kicker">ECONOMIC ATLAS　 /　 ${period}</div><h1>世界经济地图</h1><p>点击国家浏览省市和经济概况。滚轮缩放，拖动平移。</p></div>
+ main.innerHTML=`<section class="intro welcome"><div><h1>世界经济地图</h1><p>探索 ${all.length} 个国家的十年变化，从一个国家走进它的城市。</p></div>
  <div class="mapOptions">${yearChoice()}<div class="switch">${Object.entries(metrics).map(([k,[label]])=>`<button class="${k==='gdp'?'on':''}" data-key="${k}">${label}</button>`).join('')}</div></div></section>
  <section class="layout"><article class="atlas">${filters()}<div id="viewport">${worldSVG}<div class="controls"><button aria-label="放大" title="放大">+</button><button aria-label="缩小" title="缩小">−</button><button aria-label="复位" title="复位">⟲</button></div><div id="tip" hidden></div></div><div id="legend"></div></article>
  <aside>${searchBox()}<div class="listHead"></div><div id="list"></div></aside></section>
- <section class="trail"><div><b>区域研究样本</b><small>产业与企业资料已收录中国、广东和深圳样本</small></div><div>${['CHN','CN-GD','CN-GD-SZ'].map(k=>link(db.get(k))).join(' <span>→</span> ')} </div><a class="more" href="汇总.html">全部 ${all.length} 国</a></section>`;
+ <section class="trail"><div><b>从中国出发</b><small>看看广东 21 市的经济与人口</small></div><div>${['CHN','CN-GD','CN-GD-SZ'].map(k=>link(db.get(k))).join(' <span>›</span> ')} </div><a class="more" href="汇总.html">浏览全部 ${all.length} 国</a></section>`;
  const svg=$('#viewport svg'),plane=$('#plane'),tip=$('#tip'),pieces=$$('.land [data-id]'),labels=$$('[data-label]');
  const dots=new Map($$('.land circle').map(p=>[p.dataset.id,p]));
  const names=labels.map(l=>{
@@ -128,9 +149,10 @@ function mapPage(){
  }
  function listing(){
    const q=$('input').value.trim();
-   const results=[...db.values()].filter(x=>(region==='全球'||x.region===region||(!x.region&&region===ancestor(x).region))&&(!x.parent||q)&&matches(x,q)).sort(compare(key));
+   const results=[...db.values()].filter(x=>(region==='全球'||x.region===region||(!x.region&&region===ancestor(x).region))&&(!x.parent||q)&&(!q||matches(x,q))).sort(compare(key));
+   if(q)results.sort((a,b)=>Number(b.name.startsWith(q))-Number(a.name.startsWith(q)));
    $('.listHead').innerHTML=`<b>${q?'匹配结果':region+' · 国家'} ${results.length}</b><span>${metrics[key][0]}${metrics[key][4]?' / '+metrics[key][4]:''} ↓</span>`;
-   $('#list').innerHTML=results.map((x,i)=>`<a data-id="${x.id}" href="${esc(x.path)}?year=${year}"><small>${x[key]==null?'—':String(i+1).padStart(2,'0')}</small><strong>${esc(x.name)}</strong><span>${x.parent?'地方档案':metrics[key][1](x[key])}</span></a>`).join('')||'<p>没有匹配项，请切换到全球或更换关键词。</p>';
+   $('#list').innerHTML=results.map((x,i)=>`<a data-id="${x.id}" href="${esc(yearPath(x))}"><small>${x[key]==null?'—':String(i+1).padStart(2,'0')}</small><strong>${esc(x.name)}</strong><span>${x.parent?esc(db.get(x.parent).name)+' ›':metrics[key][1](x[key])}</span></a>`).join('')||'<p>没有匹配项，请切换到全球或更换关键词。</p>';
    $('#list').scrollTop=0;
  }
  function position(){
@@ -208,34 +230,37 @@ function exportData(data){
  const header=['国家','三字码','大洲','年度',...fields.map(f=>f[2]+'（'+f[3]+'）'),'待核实指标','来源','数据版本'];
  const rows=data.flatMap(x=>years.map((y,i)=>[x.name,x.id,x.region,y,...fields.map(([k])=>x.series[k][i]),
     fields.filter(([k])=>suspect(k,x.series[k][i])).map(f=>f[2]).join('、'),'世界银行 WDI',version]));
- const csv=[header,...rows].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+ downloadCSV([header,...rows],'国家宏观数据-'+period+'.csv');
+}
+function downloadCSV(lines,filename){
+ const csv=lines.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
  const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');
- a.download='国家宏观数据-'+period+'.csv';a.href=url;a.click();
+ a.download=filename;a.href=url;a.click();
  setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function summaryPage(){
  const views={'常用指标':['gdp','growth','perCapita','pop','industry']};
  for(const g of groups)views[g]=fields.filter(f=>f[4]===g).map(f=>f[0]);
  main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY DIRECTORY　 /　 ${period}</div><h1>国家汇总</h1><p id="scope"></p></div>${searchBox()}</section>
- <section class="sheet"><div class="toolbar">${filters()}<select id="scopeFilter" aria-label="研究范围"><option>全部档案</option><option>拟重点研究</option><option>已有产业资料</option><option>待补产业</option></select></div>
+ <section class="sheet"><div class="toolbar">${filters()}<select id="scopeFilter" aria-label="研究范围"><option>全部档案</option><option>拟重点研究</option><option>已有产业资料</option><option>待补产业</option><option>已有省州数据</option></select></div>
  <div class="dataOptions">${yearChoice()}<select aria-label="指标分组" id="group">${Object.keys(views).map(g=>'<option>'+g+'</option>').join('')}</select><button id="download">下载筛选国家的十年数据 ↓ CSV</button></div>
  <div class="scroll"><table><thead></thead><tbody></tbody></table></div><p id="count"></p></section>`;
  let region='全球',key='gdp',direction=-1;
  function render(){
   const q=$('input').value.trim(),i=$('#scopeFilter').selectedIndex;
-  const data=all.filter(x=>(region==='全球'||x.region===region)&&[true,priority(x),x.sectors?.length,!x.sectors?.length][i]&&(!q||matches(x,q)||[...db.values()].some(y=>y.parent&&ancestor(y).id===x.id&&matches(y,q))));
+  const data=all.filter(x=>(region==='全球'||x.region===region)&&[true,priority(x),x.sectors?.length,!x.sectors?.length,regionalCountries.has(x.id)][i]&&(!q||matches(x,q)||[...db.values()].some(y=>y.parent&&ancestor(y).id===x.id&&matches(y,q))));
   const columns=views[$('#group').value];
   const labels={industry:'工业占比（含建筑业）',manufacturing:'其中，制造业占比',agri:'农林牧渔业占比',services:'服务业占比'};
   const headers=[['name','国家'],['region','大洲'],...columns.map(k=>[k,labels[k]||fieldLabel(byKey[k])])];
-  $('#scope').textContent=year+' 年 · '+all.length+' 个国家，'+all.filter(x=>x.gdp!=null).length+' 个有 GDP 数据，'+all.filter(x=>x.sectors?.length).length+' 个有产业资料';
+  $('#scope').textContent=year+' 年 · '+all.length+' 个国家，'+all.filter(x=>x.gdp!=null).length+' 个有 GDP 数据，'+all.filter(x=>x.sectors?.length).length+' 个有产业资料，'+regionalCountries.size+' 个有省州数据';
   $('thead').innerHTML='<tr>'+headers.map(([k,t])=>`<th><button data-sort="${k}">${t}</button></th>`).join('')+'<th>产业 / 企业</th><th>档案进度</th></tr>';
   data.sort((a,b)=>a[key]==null?b[key]==null?0:1:b[key]==null?-1:direction*(typeof a[key]==='string'?a[key].localeCompare(b[key],'zh'):a[key]-b[key]));
   $$('[data-sort]').forEach(b=>{
     b.dataset.arrow=b.dataset.sort===key?direction<0?' ↓':' ↑':' ↕';
     b.onclick=()=>{direction=key===b.dataset.sort?-direction:['name','region'].includes(b.dataset.sort)?1:-1;key=b.dataset.sort;render()};
   });
-  $('tbody').innerHTML=data.map(x=>`<tr><td>${link(x)}${priority(x)?'<em>重点</em>':''}</td><td>${x.region}</td>${columns.map(k=>'<td>'+valueCell(x,k)+'</td>').join('')}<td class="research">${x.sectors?esc(tags(x).join('、'))+'<br><small>'+esc(companies(x).map(y=>y[0]).join('、'))+'</small>':'—'}</td><td>${esc(x.status||'待补产业')}</td></tr>`).join('')||`<tr><td colspan="${headers.length+2}">没有匹配国家，请修改筛选条件。</td></tr>`;
+  $('tbody').innerHTML=data.map(x=>`<tr><td>${link(x)}${priority(x)?'<em>重点</em>':''}</td><td>${x.region}</td>${columns.map(k=>'<td>'+valueCell(x,k)+'</td>').join('')}<td class="research">${x.sectors?esc(tags(x).join('、'))+'<br><small>'+esc(companies(x).map(y=>y[0]).join('、'))+'</small>':'—'}</td><td>${esc(x.status||'待补产业')}${regionalCountries.has(x.id)?`<br><a href="${esc(base+yearPath(x))}#regional">省州数据</a>`:''}</td></tr>`).join('')||`<tr><td colspan="${headers.length+2}">没有匹配国家，请修改筛选条件。</td></tr>`;
   $('#count').textContent='共 '+data.length+' 个国家。产业占比以 GDP 为分母。'+gaps;
   $('#download').disabled=!data.length;
   $('#download').onclick=()=>exportData(data);
@@ -248,9 +273,9 @@ function summaryPage(){
 function economics(x){
  const lead=['gdp','perCapita','growth','pop','inflation','unemployment'];
  const panel=$('#economics');
- panel.innerHTML=`<div class="subhead"><h2>经济概况</h2>${yearChoice()}</div>
- <div id="snapshot"></div>
- <div class="trendHead"><h3>${period} 年走势</h3><select id="trendKey" aria-label="趋势指标">${fields.map(f=>`<option value="${f[0]}">${fieldLabel(f)}</option>`).join('')}</select></div>
+ panel.innerHTML=`
+
+ <div class="trendHead"><h2>${period} 年走势</h2><select id="trendKey" aria-label="趋势指标">${fields.map(f=>`<option value="${f[0]}">${fieldLabel(f)}</option>`).join('')}</select></div>
  <small>点击年份查看当年概况。缺失年份不连线，窄屏可左右滑动。</small>
  <div id="trend"></div><div id="structure"></div>
  <small>${methods}${gaps}</small>
@@ -288,48 +313,225 @@ function economics(x){
  $('#trendKey').onchange=trend;
  watchYear(render);render();
 }
+// Regional tables keep each publisher's units, release and definition of population.
+function regionalPanel(x,groups){
+ const panel=$('#regional');
+ const local=!!x.parent;
+ const data=window.regional;
+ const refs=(g,y)=>Array.isArray(g.sources)?g.sources:g.sources[y]||[];
+ const records=g=>local?g.rows.filter(r=>r.id===x.id):g.rows.slice();
+ const value=n=>n==null?'—':digits(n,3);
+ const values=(r,y)=>r.values[data.years.indexOf(y)]||[];
+ const sort=groups.map(()=>({key:0,dir:-1}));
+ panel.innerHTML=`<div class="subhead"><h2>${local?'历年地区数据':'省州经济数据'}</h2>
+   ${local?'':yearChoice('regionYear','省州数据年份')}</div>
+   <div class="regionTools"><small>${local?'点击年份切换概况':'点击地区名查看历年数据，点击列名排序'}。缺数显示「—」，CSV 留空。</small>
+   <button id="regionCSV">下载${data.years[0]}–${data.years.at(-1)} 年 CSV ↓</button></div>
+   ${groups.map((g,i)=>`<div class="regionGroup" data-group="${i}"></div>`).join('')}`;
+ function draw(g,i){
+   const el=panel.querySelector('[data-group="'+i+'"]');
+   const {key,dir}=sort[i];
+   const rows=records(g);
+   const available=data.years.filter(y=>rows.some(r=>values(r,y)[0]!=null));
+   const nearest=available.slice().reverse().sort((a,b)=>Math.abs(year-a)-Math.abs(year-b))[0];
+   const notice=nearest&&year!==nearest?`<p class="yearNotice">${year} 年暂无地区 GDP。<button data-period="${nearest}">切换到 ${nearest} 年查看 →</button></p>`:'';
+   const sortable=!local&&rows.length>1;
+   const read=r=>key<0?r.name:values(r,year)[key];
+   if(sortable)rows.sort((a,b)=>{
+     const u=read(a),v=read(b);
+     if(u==null||v==null)return Number(u==null)-Number(v==null);
+     return dir*(key<0?u.localeCompare(v,'zh'):u-v);
+   });
+   const columns=[local?'年份':'地区',...g.fields];
+   const head=columns.map((title,j)=>{
+     if(!sortable)return '<th>'+esc(title)+'</th>';
+     const active=j-1===key;
+     return `<th aria-sort="${active?(dir>0?'ascending':'descending'):'none'}"><button data-col="${j-1}">${esc(title)} ${active?(dir>0?'↑':'↓'):'↕'}</button></th>`;
+   }).join('');
+   function row(r,y){
+     const first=local?`<button data-period="${y}">${y}</button>`:link(db.get(r.id));
+     return `<tr class="${local&&year===y?'selected':''}"><td>${first}</td>${g.fields.map((_,k)=>'<td>'+value(values(r,y)[k])+'</td>').join('')}</tr>`;
+   }
+   const body=local?data.years.slice().reverse().map(y=>row(rows[0],y)).join(''):rows.map(r=>row(r,year)).join('');
+   if(local)$('#snapshot').innerHTML=notice+statCards(g.fields.slice(0,3),values(rows[0],year));
+   const snapshot=local?`
+     <div class="regionReadings">${g.fields.slice(3).map((title,k)=>`<div class="reading"><span>${esc(title)}</span><b>${value(values(rows[0],year)[k+3])}</b></div>`).join('')}</div>
+`:`<h3>${esc(g.title)} · ${year} 年</h3>`;
+   const left=el.querySelector('.scroll')?.scrollLeft||0;
+   el.innerHTML=`${local?'':notice}${snapshot}<div class="scroll"><table aria-label="${esc(local?x.name:g.title)}经济数据"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>
+     <p>${esc(g.notes)}</p><details><summary>${year} 年指标来源 · 核对日期 ${data.checked}</summary>
+     ${refs(g,year).map(([label,url])=>source(label,url)).join('　')}</details>`;
+   el.querySelector('.scroll').scrollLeft=left;
+   el.querySelectorAll('[data-col]').forEach(b=>b.onclick=()=>{
+     const next=Number(b.dataset.col);
+     sort[i]={key:next,dir:next===key?-dir:next<0?1:-1};
+     draw(g,i);
+   });
+   el.querySelectorAll('[data-period]').forEach(b=>b.onclick=()=>selectYear(b.dataset.period));
+   if(local&&$('#snapshot [data-period]'))$('#snapshot [data-period]').onclick=()=>selectYear(nearest);
+ }
+ function selectYear(y){
+   $('#year').value=y;
+   $('#year').dispatchEvent(new Event('change'));
+ }
+ function render(){
+   if(!local)$('#regionYear').value=year;
+   groups.forEach(draw);
+ }
+ if(local)watchYear(render);
+ else{
+   $('#regionYear').onchange=e=>selectYear(e.target.value);
+   $('#year').addEventListener('change',render);
+ }
+ $('#regionCSV').onclick=()=>{
+   const labels=[...new Set(groups.flatMap(g=>g.fields))];
+   const header=['国家代码','地区代码','地区','年度',...labels,'口径','官方原表','核对日期'];
+   const rows=groups.flatMap(g=>records(g).flatMap(r=>data.years.map((y,i)=>{
+     const cells=new Map(g.fields.map((label,k)=>[label,r.values[i][k]]));
+     return [g.parent,r.id,r.name,y,...labels.map(k=>cells.get(k)),g.notes,
+       refs(g,y).map(([label,url])=>label+' '+url).join(' | '),data.checked];
+   })));
+   downloadCSV([header,...rows],x.name+'-地区经济数据-'+data.years[0]+'-'+data.years.at(-1)+'.csv');
+ };
+ render();
+}
+
+function statCards(labels,values){
+ return `<div class="stats">${labels.map((label,i)=>`<div>${esc(label)}<b>${values[i]==null?'—':digits(values[i],3)}</b></div>`).join('')}</div>`;
+}
+const cityRecord=x=>window.chinaCities?.[x.parent+':'+x.name];
+function citySummary(x){
+ const series=window.cityEconomy?.[x.parent], values=series?.rows[x.name];
+ const city=cityRecord(x);
+ const credit=`${source('ChinaCiv, chinaciv.ai','https://chinaciv.ai/data/')} 整理（${source('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')}），按行政区代码匹配并选取指标。`;
+ const [lon,lat,population,code]=x.position||[];
+ const locationInfo=lon==null?'':`<div class="placeFacts"><span>经度　${lon.toFixed(4)}°</span><span>纬度　${lat.toFixed(4)}°</span>${x.polygon?' <span>区划代码　'+code+'</span>':''}</div>`;
+ if(values||city){
+   const labels=['GDP / 亿元','常住人口 / 万人','人均 GDP / 元','第一产业增加值 / 亿元','第二产业增加值 / 亿元','第三产业增加值 / 亿元','一般公共预算收入 / 亿元','社会消费品零售总额 / 亿元','人均可支配收入 / 元','城镇居民人均可支配收入 / 元','农村居民人均可支配收入 / 元'];
+   const indicators=labels.map((label,k)=>[label,city?.values?.[k]]).filter(([,v])=>v!=null);
+   const facts=values?series.fields.map((label,i)=>[label,values[i]]):indicators.slice(0,3);
+   if(city?.census)facts.push(['人口普查 / 人',city.census]);
+   const extra=values?indicators.filter(([label])=>!labels.slice(0,3).includes(label)):indicators.slice(3);
+   const date=values?series.year:city.year;
+   return `<section class="panel overview"><div class="subhead"><h2>${city?.census?'人口概况':'城市经济概况'}</h2><small>${date} 年${city?.census?'':' · 人民币'}${!values&&city.preliminary?' · GDP 初步核算':''}</small></div>
+    ${statCards(facts.map(f=>f[0]),facts.map(f=>f[1]))}
+    <small>${source(...(values?series:city).source)}${values?'':'<br>'+credit}</small>
+    ${city?.census?'<p>暂未收录城市经济数据。</p>':''}
+    ${extra.length?`<h3>${city.year} 年 · 更多指标</h3><div class="regionReadings">${extra.map(([label,n])=>`<div class="reading"><span>${label}</span><b>${digits(n,3)}</b></div>`).join('')}</div>${values?`<small>${source(...city.source)}<br>${credit}</small>`:''}`:''}</section>`;
+ }
+ return `<section class="panel overview"><h2>${x.polygon?'市县':'城镇'}资料</h2>
+   ${population?`<div class="stats"><div>参考人口 / 人<b>${digits(population,0)}</b></div></div>`:''}
+   ${locationInfo}<p>暂未收录当地 GDP 等经济指标。</p>
+   <small>${x.polygon?source('DataV · 行政区中心点','https://datav.aliyun.com/portal/school/atlas/area_selector'):
+    (code?source('GeoNames · 地名记录','https://www.geonames.org/'+code+'/'):'Natural Earth')+
+    (population?'（CC BY 4.0）· 人口为地名库参考值，统计年份不详，不代表所选年份或全市辖区人口。':' · 仅供定位。')}</small></section>`;
+}
+function loadData(path){
+ return new Promise((resolve,reject)=>{
+   const s=document.createElement('script');
+   s.src=base+path;s.onload=resolve;s.onerror=reject;document.head.append(s);
+ });
+}
+function regionEntry(root,row){
+ const found=children(root).find(x=>x.part==null&&covers(x,row[0]));
+ if(found)return found;
+ const part=window.atlasRegions.indexOf(row);
+ const id=root.id+'-part-'+part;
+ if(!db.has(id))db.set(id,{id,parent:root.id,name:row[0],en:row[1],part,path:root.path+'?part='+part});
+ return db.get(id);
+}
+function townEntry(root,place){
+ const part=place.part, parent=regionEntry(root,window.atlasRegions[part]);
+ const known=children(parent).find(x=>x.name===place[0]);
+ if(known)return known;
+ return {name:place[0],en:place[1],parent:parent.id,polygon:!!place[4],
+   path:root.path+'?part='+part+'&town='+encodeURIComponent(place[0])};
+}
+async function openProfile(x){
+ const root=ancestor(x);
+ if(!query.has('part')||page!==root.id){detail(x);return}
+ main.innerHTML='<p class="loading">正在打开地区资料…</p>';
+ try{
+   await loadData('assets/regions/'+root.id+'.js');
+   const part=Number(query.get('part')),row=window.atlasRegions[part];
+   if(!row||!Number.isInteger(part)){detail(root);return}
+   const parent=regionEntry(root,row);
+   const index=row[5].findIndex(p=>p[0]===query.get('town'));
+   if(index<0){detail(parent);return}
+   const place=row[5][index];
+   place.part=part;
+   const town=townEntry(root,place);
+   if(!cityRecord(town)&&!window.cityEconomy?.[parent.id]?.rows[town.name]){
+     await loadData('data/city-index.js').catch(()=>{});
+     town.position=window.atlasPlaces?.[root.id]?.[part]?.[index];
+   }
+   detail(town);
+ }catch(err){
+   console.error(err);
+   main.innerHTML=`<p class="loading">地区资料加载失败。${link(root,'返回'+esc(root.name))}</p>`;
+ }
+}
 function detail(x){
+ const groups=regionalGroups.filter(g=>x.parent?g.rows.some(r=>r.id===x.id):g.parent===x.id);
+ if(x.parent)document.title=x.name+' · 全球经济发展名录';
  let crumbs=[],y=x;
  while(y.parent){y=db.get(y.parent);crumbs.unshift(link(y))}
- const sub=children(x),root=ancestor(x);
- const mapRegion=!x.parent||x.parent===root.id;
+ const sub=children(x),root=ancestor(x),town=x.parent&&x.parent!==root.id;
+ const scope=town?db.get(x.parent):x;
+ const mapRegion=!scope.parent||scope.mapNames?.length!==0;
  const statistics='<section class="panel" id="economics"></section>';
+ const overview=town?citySummary(x):!x.parent||groups.length?
+  `<section class="panel overview"><div class="subhead"><h2>${x.parent?'地区经济概况':'国家经济概况'}</h2>${yearChoice()}</div><div id="snapshot" aria-live="polite"></div></section>`:
+  `<section class="panel overview"><h2>地区概况</h2><p>暂未收录该地区的经济统计。</p><div id="placeCoverage"></div></section>`;
  const study=x.sectors?`<section class="panel"><div class="subhead"><h2>支柱产业研究</h2><small>${x.year} 年 · ${esc(x.status)}</small></div><p>${esc(x.intro)} <a href="#s1">[1]</a></p>
  ${x.sectors.map(([name,value,desc,n])=>`<div class="sector"><h3>${esc(name)} <span>${esc(value)}</span></h3><p>${esc(desc)} <a href="#s${n}">[${n}]</a></p></div>`).join('')}
  <h2 class="company">重点企业</h2>${companies(x).map(([name,en,sector,role,url])=>`<div class="firm"><b>${source(name,url)} <small>${esc(en)}</small></b><span>${esc(sector)} · ${esc(role)}</span></div>`).join('')}
  <p class="note">${esc(x.note)}</p>
  <h3>资料来源</h3>${x.sources.map(([name,url],i)=>`<div class="ref" id="s${i+1}">[${i+1}] ${source(name,url)}</div>`).join('')}</section>`:
- `<section class="panel empty"><h2>支柱产业与重点企业</h2><p>待调研。先核对行业增加值、出口额或就业规模，再按产业链环节选择代表企业。</p><a href="${base}编制计划.html">查看录入标准</a></section>`;
+ '';
  main.classList.add('narrow');
+ const actions=[mapRegion?`<a href="#countryMap">${town?'在地图上查看':x.parent?'查看城市':'探索地区'} ↓</a>`:'',
+    groups.length?`<a href="#regional">${x.parent?'历年数据':sub.length+' 个地区数据'} ↓</a>`:'',
+    !x.parent?'<a href="#economics">十年走势 ↓</a>':''].join('');
  main.innerHTML=`<div class="crumb"><a href="${base}index.html">世界地图</a>　/　<a href="${base}index.html#${root.region}">${root.region}</a>　/　${crumbs.map(c=>c+'　/　').join('')}${esc(x.name)}</div>
- <section class="intro"><div><div class="kicker">${esc(x.id)}　 /　 ${esc(x.en||'地方经济档案')}</div><h1>${esc(x.name)}${priority(x)?'<em>拟重点研究</em>':''}</h1></div>
- ${sub.length?`<div class="drill">下级地区　${sub.map(y=>link(y,esc(y.name)+'')).join('　')}</div>`:''}</section>
- ${mapRegion?'<section id="countryMap" class="panel">正在载入地区地图…</section>':''}${x.parent?'':statistics}${study}`;
+ <section class="intro profileHead"><div><div class="kicker">${town?'城市与区县':x.parent?'省州与地区':'国家'}${x.en?'　/　'+esc(x.en):''}</div><h1>${esc(x.name)}</h1></div>
+ <div class="drill">${actions}</div></section>
+ ${overview}${mapRegion?'<section id="countryMap" class="panel">正在载入地区地图…</section>':''}${groups.length?'<section class="panel" id="regional"></section>':''}${x.parent?'':statistics}${study}`;
  if(!x.parent)economics(x);
- if(mapRegion){
-  const script=document.createElement('script');
-  script.src=base+'assets/regions/'+root.id+'.js';
-  script.onload=()=>{
-    const rows=window.atlasRegions.filter(r=>!x.parent||r[0]===x.name);
-    if(rows.length)countryMap(root,rows,x);
-    else $('#countryMap').remove();
-  };
-  script.onerror=()=>$('#countryMap').textContent='无法加载地图，请检查地区数据文件。';
-  document.head.append(script);
+ if(groups.length)regionalPanel(x,groups);
+ syncLinks();
+ if(!mapRegion)return;
+ function drawMap(){
+   const rows=window.atlasRegions.filter((r,i)=>!scope.parent||(scope.part!=null?scope.part===i:covers(scope,r[0])));
+   for(const r of rows){
+     const part=window.atlasRegions.indexOf(r);
+     for(const place of r[5])place.part=part;
+   }
+   if(!rows.length){$('#countryMap').remove();return}
+   const combined=scope.parent&&rows.length>1?
+     [[scope.name,scope.en||'',rows[0][2],rows[0][3],rows.map(r=>r[4]).join(''),rows.flatMap(r=>r[5])]]:rows;
+   countryMap(root,combined,scope,town?x:null);
  }
+ if(window.atlasRegions)drawMap();
+ else loadData('assets/regions/'+root.id+'.js').then(drawMap,()=>$('#countryMap').textContent='无法加载地区地图。');
 }
 // Data rows contain the display name, alternate name, anchor x/y, SVG path and children.
 // Point-only rows use the same coordinates as their parent boundary.
-function countryMap(country,rows,profile){
+function countryMap(country,rows,profile,current){
  const host=$('#countryMap');
- const units=rows.map(([name,en,x,y,d,places],i)=>{
-   const unit={name,en,x,y,d,i,archive:children(country).find(r=>r.name===name)};
-   unit.places=places.map(([name,en,x,y,d],j)=>({name,en,x,y,d,i,j,archive:unit.archive&&children(unit.archive).find(r=>r.name===name)}));
+ const single=!!profile.parent;
+ const units=rows.map((row,i)=>{
+   const [name,en,x,y,d,places]=row;
+   const archive=single?profile:regionEntry(country,row);
+   const unit={name,en,x,y,d,i,archive};
+   unit.places=places.map((place,j)=>{
+     const [name,en,x,y,d]=place;
+     return {name,en,x,y,d,i,j,archive:townEntry(country,place)};
+   });
    return unit;
  });
- const single=units.length===1;
  const scope=country.id==='CHN'?'省级地区':'地区';
- host.innerHTML=`<div class="mapHead"><h2>地区地图</h2><div class="mapCrumbs"></div></div>
+ host.innerHTML=`<div class="mapHead"><h2>${current?link(profile,esc(profile.name)+' ›'):single?'城市与区县':'探索'+esc(country.name)}</h2><div class="mapCrumbs"></div></div>
  <div class="geoGrid"><div class="geoView">
  <svg aria-label="${esc(profile.name)}地区地图"><g class="shapes"></g><g class="markers"></g><g class="labels"></g></svg>
  <div class="controls"><button title="放大" aria-label="放大">+</button><button title="缩小" aria-label="缩小">−</button><button title="复位" aria-label="复位">⟲</button></div>
@@ -340,7 +542,15 @@ function countryMap(country,rows,profile){
  const svg=host.querySelector('svg'),shapes=svg.querySelector('.shapes'),markers=svg.querySelector('.markers'),labels=svg.querySelector('.labels');
  const search=host.querySelector('input'),list=host.querySelector('.geoList'),tip=host.querySelector('.hoverName');
  const palette=['#a9d5c5','#76b6a9','#c7e3d5','#8bc5bc','#b6d9d2'];
- let province=single?units[0]:null,city=null,items,points,box,w,h,k,tx,ty,min,drag,hover;
+ const province=single?units[0]:null;
+ const selected=current&&province.places.find(r=>r.archive.path===current.path);
+ if($('#placeCoverage')){
+   const places=province.places;
+   $('#placeCoverage').innerHTML=places.length?
+     `<small>地图收录 ${places.length} 个地点，点击查看资料</small><div class="pick">${places.slice(0,5).map(r=>link(r.archive)).join('')}</div>`:
+     '<small>暂无下级地点，可返回国家页查看其他地区。</small>';
+ }
+ let items,points,box,w,h,k,tx,ty,min,drag,hover;
  const key=r=>r.j==null?'r'+r.i:'c'+r.i+'-'+r.j;
  const lookup=target=>{
    const tag=target.closest('[data-place]')?.dataset.place;
@@ -350,32 +560,33 @@ function countryMap(country,rows,profile){
  };
  const label=r=>esc(r.name);
  const shortName=r=>country.id==='CHN'&&r.j==null?r.name.replace(/(壮族|回族|维吾尔)?自治区$|特别行政区$|[省市]$/,''):r.name;
- const button=r=>`<button data-place="${key(r)}">${label(r)}</button>`;
+ const cityTable=window.cityEconomy?.[profile.id];
+ const available=new Set(regionalGroups.flatMap(g=>g.rows.map(r=>r.id)));
+ function badge(r){
+   if(r.j==null)return available.has(r.archive.id)?'<small>经济数据</small>':`<small>${r.places.length} 个地点</small>`;
+   const series=window.cityEconomy?.[r.archive.parent];
+   const info=series?.rows[r.name];
+   const city=cityRecord(r.archive);
+   if(info)return `<small>${cityTable?digits(info[0])+' 亿':'经济数据'}</small>`;
+   return city?`<small>${city.year} · ${city.census?'人口':'经济'}</small>`:'';
+ }
+ $('.mapCrumbs').innerHTML=cityTable?`${cityTable.year} 年 GDP · 人民币`:single?link(country,'返回'+esc(country.name)+' ›'):'地图颜色仅用于区分地区';
+ $('.geoStatus').innerHTML=single?(cityTable?source(...cityTable.source):'城市点位仅用于定位，点选其他地点可切换资料。'):'选择地区查看当地资料，也可以按城市名搜索。';
  function listing(){
    const q=search.value.trim().toLowerCase();
-   const match=r=>[r.name,r.en].some(v=>v.toLowerCase().includes(q));
+   const match=r=>[r.name,r.en||''].some(v=>v.toLowerCase().includes(q));
    let results=province?items:[...items].sort((a,b)=>a.name.localeCompare(b.name,'zh'));
    if(q){
      results=units.flatMap(r=>[...(!single&&match(r)?[r]:[]),...r.places.filter(match)]);
      results.sort((a,b)=>Number(b.i===province?.i)-Number(a.i===province?.i));
    }
    $('.geoTitle').textContent=(q?'匹配结果':province?(points?'城市与城镇':'市 / 区县'):scope)+' · '+results.length;
-   list.innerHTML=results.map(r=>`<button data-place="${key(r)}" class="${r===city?'chosen':''}">
+   list.innerHTML=results.map(r=>`<button data-place="${key(r)}" ${r===selected?'class="chosen" aria-current="page"':''}>
      <span>${label(r)}${q&&r.j!=null&&!single?'<small>'+label(units[r.i])+'</small>':''}</span>
-     ${r.archive?'<small>有档案</small>':''}<span aria-hidden="true">${r===city?'✓':'›'}</span></button>`).join('')||
+     ${badge(r)}<span aria-hidden="true">›</span></button>`).join('')||
      (q?'<p>未找到匹配地区</p>':'<p>暂未收录该地区的城市点位。</p>');
-   list.scrollTop=0;
    const chosen=list.querySelector('.chosen');
-   if(chosen)list.scrollTop=chosen.offsetTop-list.offsetTop-list.clientHeight/2;
- }
- function status(){
-   const current=city||province;
-   $('.mapCrumbs').innerHTML=(single?label(profile):province?'<button data-back="all">全国</button>':'全国')+
-     (!single&&province?'　/　'+(city?button(province):label(province)):'')+(city?'　/　'+label(city):'');
-   $('.geoStatus').innerHTML=current?
-    `<div><b>${label(current)}</b> ${esc(current.en)}${current.archive&&current.archive!==profile?'　'+link(current.archive,'查看经济档案 →'):city?'　<small>暂无独立经济档案</small>':''}</div>`+
-    (city?'<button data-back="unit">返回'+(single?'全图':label(province))+'</button>':single?'':'<button data-back="all">返回全国</button>'):
-    '<span>点击地图或列表选择地区，再查看城市。颜色仅用于区分地区。</span>';
+   list.scrollTop=chosen&&!q?chosen.offsetTop-list.clientHeight/2:0;
  }
  function render(){
    items=province?province.places:units;
@@ -386,8 +597,9 @@ function countryMap(country,rows,profile){
    if(!points)for(const p of shapes.children){
      const b=p.getBBox();
      lookup(p).span=Math.min(b.width,b.height);
+     p.classList.toggle('chosen',lookup(p)===selected);
    }
-   status();listing();fit();
+   listing();fit();
  }
  function fit(){
    w=svg.clientWidth;h=svg.clientHeight;
@@ -406,7 +618,7 @@ function countryMap(country,rows,profile){
    }
    k=Math.min((w-44)/bounds.width,(h-46)/bounds.height);
    tx=w/2-(bounds.x+bounds.width/2)*k;ty=h/2-(bounds.y+bounds.height/2)*k;
-   if(city&&points){tx=w/2-city.x*k;ty=h/2-city.y*k}
+
    draw();
  }
  function draw(){
@@ -417,18 +629,18 @@ function countryMap(country,rows,profile){
    const size=w<440?12:13,boxes=[w<440?[0,h-40,110,h]:[0,h-122,50,h]];
    const place=nameLayout(w,h,size,boxes);
    const names=[],dots=[],occupied=[],later=[],lines=[];
-   const ordered=city?[city,...items.filter(r=>r!==city)]:items;
-   for(const r of ordered){
+
+   for(const r of selected?[selected,...items.filter(item=>item!==selected)]:items){
      const a=tx+r.x*k,b=ty+r.y*k;
      if(a<0||b<0||a>w||b>h)continue;
-     const selected=r===city;
-     const attrs=`data-place="${key(r)}" class="${selected?'chosen':''}"`;
+
+     const attrs=`data-place="${key(r)}" class="${r===selected?'chosen':''}"`;
      const dot=points||r.span*k<10;
      if(dot){
        if(occupied.some(([x,y])=>Math.hypot(x-a,y-b)<15)||boxes.some(([l,t,u,v])=>a>l-4&&a<u+4&&b>t-4&&b<v+4))continue;
        occupied.push([a,b]);
        boxes.push([a-4,b-4,a+4,b+4]);
-       dots.push(`<circle ${attrs} cx="${a}" cy="${b}" r="${selected?6:4}"/>`);
+       dots.push(`<circle ${attrs} cx="${a}" cy="${b}" r="${r===selected?6:4}"/>`);
      }
      const text=shortName(r),pos=place(text,a,b,dot);
      if(pos)names.push(`<text ${attrs} x="${pos[0]}" y="${pos[1]}">${esc(text)}</text>`);
@@ -443,18 +655,11 @@ function countryMap(country,rows,profile){
    markers.innerHTML='<path class="leaders" d="'+lines.join('')+'"/>'+dots.join('');
    labels.style.fontSize=size+'px';
    labels.innerHTML=names.join('');
-   for(const p of shapes.children)p.classList.toggle('chosen',!!city&&lookup(p)===city);
+
  }
- function select(r){
-   const next=r&&units[r.i];
-   const changed=province!==next;
-   province=next;city=r?.j==null?null:r;search.value='';
-   hover=null;tip.hidden=true;
-   if(changed||!city){render();return}
-   status();listing();
-   const px=tx+k*city.x,py=ty+k*city.y;
-   if(points||px<50||px>w-50||py<25||py>h-25){tx=w/2-k*city.x;ty=h/2-k*city.y}
-   draw();
+ function visit(r){
+   if(r===selected){fit();return}
+   location.href=base+yearPath(r.archive);
  }
  function zoom(f,x=w/2,y=h/2){
    const next=Math.min(min*256,Math.max(min,k*f));
@@ -465,8 +670,8 @@ function countryMap(country,rows,profile){
  host.onclick=e=>{
    const b=e.target.closest('button');
    if(!b)return;
-   if(b.dataset.back)select(b.dataset.back==='unit'?province:null);
-   else if(lookup(b))select(lookup(b));
+   if(lookup(b))visit(lookup(b));
+
  };
  host.querySelectorAll('.controls button').forEach((b,i)=>b.onclick=()=>i===2?fit():zoom(i?1/1.5:1.5));
  svg.onwheel=e=>{
@@ -506,7 +711,7 @@ function countryMap(country,rows,profile){
  svg.onpointerup=e=>{
    if(drag?.id!==e.pointerId)return;
    const {r,moved}=drag;drag=null;
-   if(!moved&&r)select(r);
+   if(!moved&&r)visit(r);
  };
  svg.onpointercancel=()=>{drag=null};
  svg.onpointerleave=()=>{tip.hidden=true;highlight(null)};
@@ -525,11 +730,13 @@ function plan(){
  <h2>04　拓展省州和城市</h2><p>每个重点国家先选 2–3 个经济区或省州，每区挑选 1–2 个产业城市。分别标注企业总部、生产基地和研发中心。直辖市、城市国家可以跳过不适用的层级。</p>
  <h2>05　检查与更新</h2><p>每批核对来源、币种和单位，检查跨层级重复计数。每季度核对企业变动，每年统一刷新跨国数据并保留上一年快照。</p>
  <h2 id="sources">范围与数据来源</h2>
+ <p>省州数据来自 ${source('中国国家统计局《中国统计年鉴》','https://www.stats.gov.cn/sj/ndsj/')}、${source('美国经济分析局','https://www.bea.gov/data/gdp/gdp-state')}、${source('德国各州国民经济核算工作组','https://www.statistikportal.de/de/vgrdl/ergebnisse-laenderebene/bruttoinlandsprodukt-bruttowertschoepfung')}、${source('加拿大统计局','https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=3610022201')}、${source('日本内阁府','https://www.esri.cao.go.jp/jp/sna/data/data_list/kenmin/files/contents/main_2023.html')}、${source('巴西地理统计局','https://ftp.ibge.gov.br/Contas_Regionais/2024/xls/')}、${source('马来西亚统计局','https://open.dosm.gov.my/data-catalogue/gdp_state_real_supply')}、${source('经合组织','https://data-explorer.oecd.org/vis?df[ag]=OECD.CFE.EDS&df[id]=DSD_REG_ECO%40DF_GDP&df[vs]=2.0')}和${source('欧盟统计局','https://ec.europa.eu/eurostat/databrowser/view/nama_10r_3gdp/default/table?lang=en')}。另收录 ${source('乌兹别克斯坦','https://siat.stat.uz/data/1299/?lang=en')}、${source('哈萨克斯坦','https://stat.gov.kz/en/industries/economy/national-accounts/dynamic-tables/')}、${source('吉尔吉斯斯坦（CC BY-NC-SA 4.0）','https://stat.gov.kg/en/opendata/category/29/')}、${source('格鲁吉亚','https://geostat.ge/media/85202/GDP.xlsx')}和${source('南非','https://www.statssa.gov.za/publications/P04412/P044122025.pdf')}的官方地区统计。在国家汇总中筛选「已有省州数据」可查看收录国家。各地可用年份、币种和指标以地区表为准。</p>
+ <p>中国地级地区的公开统计由 ${source("ChinaCiv, chinaciv.ai","https://chinaciv.ai/data/")} 整理（${source("CC BY 4.0","https://creativecommons.org/licenses/by/4.0/")}）。本站按行政区代码和名称匹配并选取指标，城市页标注资料年份及出处。广东 21 市的 2025 年经济和人口数据取自 ${source(...cityEconomy['CN-GD'].source)}。部分城镇的参考人口来自 GeoNames（geonamescache 3.0.2），统计年份不详，不能作为所选年份的常住人口。</p>
  <p>国家页的地区边界与地名来自 ${source('Natural Earth 1:10m','https://www.naturalearthdata.com/downloads/10m-cultural-vectors/')}、${source('阿里云 DataV 地图选择器','https://datav.aliyun.com/portal/school/atlas/area_selector')}，城镇点位另参考 ${source('GeoNames','https://www.geonames.org/export/')}（${source('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')}）。数据按国家拆分，简化边界并整理中文名。各地行政层级和资料年份不同，部分区划沿用旧版，城市点位不代表完整辖区。地区颜色仅用于导航。</p>
  <p>首版采用联合国 193 个会员国与 2 个观察员国，教廷条目以梵蒂冈展示。按六个有人常住的大洲归档，中美洲与加勒比归北美洲，俄罗斯归欧洲，土耳其、塞浦路斯归亚洲。地图边界只用于导航，未单列的地区不单独统计。</p>
  <p>${source('会员国','https://www.un.org/en/about-us/member-states')}　${source('观察员国','https://www.un.org/en/about-us/non-member-states')}　${source('联合国 M49','https://unstats.un.org/unsd/methodology/m49/overview/')}</p>
  <p>世界银行 World Development Indicators，${period} 年数据，接口版本日期 ${version}。默认展示 ${defaultYear} 年。${methods}${gaps}按各来源统计范围展示，未加总其他地区数据。</p><p>${sources()}</p>
  <p>底图采用 ${source('Natural Earth','https://www.naturalearthdata.com/about/terms-of-use/')}（经 ${source('world-atlas 2.0.2','https://github.com/topojson/world-atlas')} 转换），Natural Earth I 投影。部分小国用圆点表示，放大后可分辨。国家索引和定位参考 ${source('world-countries 5.1.0','https://github.com/mledoze/countries')}（${source('ODbL 1.0','https://opendatacommons.org/licenses/odbl/1-0/')}），中文名称经本地化整理。世界银行指标遵循${source('原数据使用条款','https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets')}。</p></article>`
 }
-if(page==='map')mapPage();else if(page==='summary')summaryPage();else if(page==='plan')plan();else if(page==='companies'||page==='industries')catalog(page==='companies');else if(page==='compare')comparison();else detail(db.get(page));
+if(page==='map')mapPage();else if(page==='summary')summaryPage();else if(page==='plan')plan();else if(page==='companies'||page==='industries')catalog(page==='companies');else if(page==='compare')comparison();else openProfile(db.get(detailID));
 syncLinks();

@@ -12,6 +12,8 @@ import shapely as geo
 from opencc import OpenCC
 
 src = Path(sys.argv[1])
+places_only = '--places-only' in sys.argv
+place_data = {}
 out = Path('assets/regions')
 out.mkdir(exist_ok=True)
 zh = OpenCC('t2s').convert
@@ -57,7 +59,8 @@ def world():
     svg = svg.split('<g class="labels">')[0]+'<g class="labels">'+''.join(tags)+'</g></g></svg>'
     f.write_text('window.worldSVG='+dump(svg)+';\n','utf8')
 
-world()
+if not places_only:
+    world()
 def ne(layer):
     return shapefile.Reader(str(src/('ne_10m_'+layer+'.shp')))
 
@@ -66,18 +69,26 @@ def features(code):
             json.loads((src/f'{code}.json').read_bytes())['features'] if f['properties']['name']]
 
 regions = defaultdict(list)
+centers = {}
 for rec in ne('admin_1_states_provinces').iterShapeRecords():
     r = rec.record
     code = {'PSX':'PSE','SDS':'SSD','SOL':'SOM','CYN':'CYP','KOS':'SRB'}.get(r.adm0_a3,r.adm0_a3)
     if code=='CHN' or code not in ids.values(): continue
     name = zh(r.name_zh) or r.name_en or r.name
     g = geo.geometry.shape(rec.shape.__geo_interface__)
-    regions[code].append([name,r.name_en or r.name,g,[]])
+    en = r.name_en or r.name
+    # Natural Earth gives two Italian provinces their parent region's name.
+    if code=='ITA':
+        name,en = {'Liguria':('热那亚省','Genoa'),
+                   'Trentino-South Tyrol':('博尔扎诺自治省','Bolzano')}.get(en,(name,en))
+    regions[code].append([name,en,g,[]])
 for p,g in features(100000):
     code = p['adcode']
     cities = []
     if code != 710000:
-        cities = [[c['name'],'',geom] for c,geom in features(code)]
+        for c,geom in features(code):
+            cities.append([c['name'],'',geom])
+            centers[p['name'],c['name']] = [*c.get('center',c.get('centroid')),None,c['adcode']]
     regions['CHN'].append([p['name'],'',g,cities])
 
 locations = defaultdict(list)
@@ -92,7 +103,8 @@ for p in ne('populated_places').iterRecords():
 
 from importlib.resources import files
 city_file = files('geonamescache').joinpath('data/cities500.json')
-for p in json.loads(city_file.read_bytes()).values():
+gazetteer = json.loads(city_file.read_bytes())
+for p in gazetteer.values():
     code = ids.get(p['countrycode'])
     if p['countrycode']=='TW': code='CHN'
     elif code=='CHN' or code not in regions: continue
@@ -135,6 +147,7 @@ def build(code,rows):
     polys = [project(row[2]) for row in rows]
     tree = geo.STRtree(polys)
     used,seen = set(),set()
+    metadata = {}
     for pop,name,en,x,y,gid in sorted(locations[code],reverse=True):
         if gid and gid>0 and gid in used: continue
         pt = project(geo.Point(x,y))
@@ -148,6 +161,19 @@ def build(code,rows):
         seen.add(key)
         if gid and gid>0: used.add(gid)
         rows[i][3].append([name,en,pt])
+        record = gazetteer.get(str(int(gid))) if gid and gid>0 else None
+        metadata[rows[i][0],name] = [round(x,5),round(y,5),
+            (record['population'] or None) if record else None, int(gid) if gid and gid>0 else None]
+    def save_places(data):
+        result = []
+        for name,_,_,_,_,towns in data:
+            points = [centers.get((name,t[0])) or metadata.get((name,t[0])) for t in towns]
+            assert all(points), (code,name,[t[0] for t,p in zip(towns,points) if not p])
+            result.append(points)
+        place_data[code] = result
+    if places_only:
+        save_places(json.loads((out/(code+'.js')).read_text('utf8').split('=',1)[1].strip().rstrip(';')))
+        return
     # Simplify shared borders together and keep small islands at larger scales.
     def simplify(gs,tol):
         if not all(g.is_valid for g in gs) or not geo.coverage_is_valid(gs):
@@ -168,9 +194,12 @@ def build(code,rows):
                 points.append([n,e,*map(round,anchor(shape)),path(shape)])
         data.append([name,en if name!=en else '',*map(round,anchor(g)),d,points])
     data.sort(key=lambda r:len(r[4]),reverse=True)
+    save_places(data)
     (out/(code+'.js')).write_text('window.atlasRegions='+dump(data)+';\n','utf8')
 
 for c in countries:
     assert regions[c['id']],c
     build(c['id'],regions[c['id']])
+
+Path('data/city-index.js').write_text('window.atlasPlaces='+dump(place_data)+';\n','utf8')
 
