@@ -16,7 +16,7 @@ for(const [id,x] of Object.entries(profiles))if(x.parent){
 }
 for(const x of countries)put(x.path,names(read(x.region+'/'+x.name+'.html')));
 for(const f of ['index.html','汇总.html','编制计划.html','产业.html','企业.html','对比.html'])put(names(f),names(read(f)));
-put('data/countries.js','window.countries='+JSON.stringify(countries)+';');
+put('data/countries.js','window.wdi='+JSON.stringify(window.wdi)+';\nwindow.countries='+JSON.stringify(countries)+';');
 put('data/profiles.js',['focusList','firms','profiles'].map(k=>'window.'+k+'='+JSON.stringify(window[k])+';').join('\n'));
 for(const f of ['world.js','style.css','catalog.js'])put('assets/'+f,read('assets/'+f));
 for(const x of countries){

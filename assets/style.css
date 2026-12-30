@@ -65,7 +65,7 @@ table{border-collapse:separate;border-spacing:0;width:100%;text-align:left;white
 td,th{padding:12px 16px;border-bottom:1px solid #e6eeea}
 th{font-weight:500;font-size:13px;color:var(--muted);background:#eff5f2;position:sticky;top:0}
 [data-sort]::after{content:attr(data-arrow);color:var(--green)}
-td:first-child{font-weight:600}td:nth-child(7){white-space:normal;min-width:155px;max-width:310px}
+td:first-child{font-weight:600}td.research{white-space:normal;min-width:155px;max-width:310px}
 em{display:inline-block;font:500 12px "Microsoft YaHei",sans-serif;letter-spacing:0;margin-left:10px;background:#faf0dd;color:#894715;border-radius:4px;padding:3px 6px;vertical-align:middle}
 #count{padding:14px 16px}.intro .search{width:320px;background:white}
 .narrow{max-width:1000px}.crumb{margin:26px 0 0}.crumb+.intro{margin-top:20px}
@@ -112,7 +112,7 @@ nav{gap:clamp(15px,2.2vw,36px);font-size: .95rem}
 .panel p{font-size:1rem}
 select{appearance:none;background:white url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%2311655d' stroke-width='1.7'/%3E%3C/svg%3E") right 8px center no-repeat;padding-right:30px}
 #catalog .ref{margin-top:20px}
-[data-page=compare] select{width:100%;max-width:175px;min-width:122px}
+[data-page=compare] th select{width:100%;max-width:175px;min-width:122px}
 [data-page=compare] td:first-child{position:sticky;left:0;background:white}
 [data-page=compare] th:first-child{left:0;z-index:2}
 @media(max-width:900px){
@@ -162,4 +162,38 @@ nav a{padding:6px}
  .geoList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start}
  .geoList button{padding:9px 12px}
  .geoList p{grid-column:1/-1}
+}
+.year,.dataOptions,.mapOptions,.trendHead,.reading{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.year,.dataOptions,.trendHead{font-size:14px;color:var(--muted)}
+.year select,.trendHead select{color:var(--green);font-weight:600}
+.dataOptions{padding:12px 20px;border-bottom:1px solid var(--line)}
+#download{color:var(--green);margin-left:auto;padding:5px 0}
+#download:disabled{color:var(--muted);cursor:default}
+tbody .section td:first-child{background:#e5f0ec;color:var(--green);padding-block:7px}
+[data-page=summary] td:first-child{position:sticky;left:0;background:white}
+[data-page=summary] th:first-child{left:0;z-index:2}
+.flag{color:#954a11;font-size:12px;font-weight:500}
+#economics .subhead{flex-wrap:wrap;gap:6px;margin-bottom:5px}
+.trendHead,.reading{justify-content:space-between}
+.trendHead{color:var(--ink);border-top:1px solid var(--line);padding-top:18px}
+.trendHead select{max-width:100%}
+#trend{margin:15px 0 24px;overflow:auto}
+.chart{min-width:820px;background:#f7faf9;border-radius:8px;overflow:hidden}
+.chart svg{display:block;width:100%}
+.points{display:grid;grid-template-columns:repeat(10,1fr)}
+.points button{font-size:13px;color:var(--muted);padding:6px 0 10px}
+.points b{display:block;color:var(--ink);font-size:12px}
+.points [aria-pressed=true]{background:#faf0dd;color:#954a11}
+.bar.subset{color:var(--muted);font-size:13px}.subset span{padding-left:12px}.subset i{background:#80b8aa}
+.extra{display:grid;grid-template-columns:1fr 1fr;gap:12px 36px;margin:24px 0 18px}
+.extra>div:last-child{grid-column:2;grid-row:1/3}
+.reading{font-size:14px;color:var(--muted);padding:8px 0;border-bottom:1px solid #e6eeea;gap:4px}
+.reading b{color:var(--ink);font-weight:600}
+@media(max-width:760px){
+ .extra{display:block}.extra h3{margin-top:18px}
+ .dataOptions{padding:12px;gap:8px}#download{margin-left:0}
+ .mapOptions{width:100%}.mapOptions .switch{width:100%;flex-wrap:wrap}
+ .mapOptions .switch button{font-size:13px;flex:1;padding:7px 3px}
+ [data-page=compare] td:first-child,[data-page=compare] th:first-child,[data-page=summary] td:first-child{max-width:136px;white-space:normal;min-width:100px;padding:9px;font-size:13px}
+ #economics .stats div{flex-wrap:wrap;gap:4px}
 }

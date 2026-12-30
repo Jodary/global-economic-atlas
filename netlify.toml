@@ -1,5 +1,5 @@
 [build]
-  command = "node 生成发布版.cjs && node tools/check-maps.cjs"
+  command = "node 生成发布版.cjs && node tools/check-wdi.cjs && node tools/check-maps.cjs"
   publish = "economic-atlas/dist"
 
 [build.environment]

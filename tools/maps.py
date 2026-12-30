@@ -15,7 +15,11 @@ src = Path(sys.argv[1])
 out = Path('assets/regions')
 out.mkdir(exist_ok=True)
 zh = OpenCC('t2s').convert
-countries = json.loads(Path('data/countries.js').read_text('utf8').split('=',1)[1].strip().rstrip(';'))
+metadata, rows = Path('data/countries.js').read_text('utf8').split('window.countries=')
+wdi = json.loads(metadata.split('=',1)[1].strip().rstrip(';'))
+countries = json.loads(rows.strip().rstrip(';'))
+for country in countries:
+    country['pop'] = country['series']['pop'][wdi['years'].index(wdi['defaultYear'])]
 ids = {c['iso']:c['id'] for c in countries}
 ids.update(dict(XK='SRB',BQ='NLD',GP='FRA',GF='FRA',MQ='FRA',RE='FRA',YT='FRA'))
 dump = lambda x: json.dumps(x,ensure_ascii=False,separators=(',',':'))

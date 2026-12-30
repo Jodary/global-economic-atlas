@@ -29,15 +29,16 @@ function comparison(){
  const codes=new URLSearchParams(location.search);
  const slots=['a','b','c'];
  const choices=all.slice().sort((a,b)=>a.name.localeCompare(b.name,'zh')).map(x=>`<option value="${x.id}">${x.name}</option>`).join('');
- main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY COMPARISON　 /　 2024</div><h1>国家对比</h1><p>选择三个国家，比较同一年度的经济规模和产业结构。</p></div></section>
- <section class="sheet"><div class="scroll"><table><thead><tr><th>世界银行指标</th>${slots.map((k,i)=>`<th><select aria-label="国家 ${i+1}">${choices}</select></th>`).join('')}</tr></thead><tbody></tbody></table></div><p id="count">金额按现价美元计算。行业增加值占 GDP 的比重可能合计不等于 100%。缺失值用「—」标记。</p></section>`;
- const selects=$$('select');
+ main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY COMPARISON　 /　 ${period}</div><h1>国家对比</h1><p>选择三个国家，比较同一年度的 ${fields.length} 项宏观指标。</p></div>${yearChoice()}</section>
+ <section class="sheet"><div class="scroll"><table><thead><tr><th>世界银行指标</th>${slots.map((k,i)=>`<th><select aria-label="国家 ${i+1}">${choices}</select></th>`).join('')}</tr></thead><tbody></tbody></table></div><p id="count">${methods}${gaps}</p></section>`;
+ const selects=$$('thead select');
  function render(change){
    let selected=selects.map(s=>db.get(s.value));
-   const fields=[['GDP / 美元','gdp',usd],['人口 / 人','pop',pop],['实际增速','growth',percent],['农林渔业占比','agri',percent],['工业占比（含建筑业）','industry',percent],['服务业占比','services',percent]];
-   $('tbody').innerHTML=fields.map(([label,key,fmt])=>`<tr><td>${label}</td>${selected.map(x=>`<td>${fmt(x[key])}</td>`).join('')}</tr>`).join('')+`<tr><td>国家档案</td>${selected.map(x=>`<td>${link(x)}</td>`).join('')}</tr>`;
-   if(change&&location.protocol.startsWith('http'))history.replaceState(null,'','?'+slots.map((k,i)=>k+'='+selected[i].id).join('&'));
+   $('tbody').innerHTML=groups.map(g=>`<tr class="section"><td colspan="4">${g}</td></tr>`+
+    fields.filter(f=>f[4]===g).map(f=>`<tr><td>${source(fieldLabel(f),indicatorURL(f[0]))}</td>${selected.map(x=>`<td>${valueCell(x,f[0])}</td>`).join('')}</tr>`).join('')).join('')+
+    `<tr><td>国家档案</td>${selected.map(x=>`<td>${link(x)}</td>`).join('')}</tr>`;
+   if(change&&location.protocol.startsWith('http'))history.replaceState(null,'','?year='+year+'&'+slots.map((k,i)=>k+'='+selected[i].id).join('&'));
  }
  selects.forEach((s,i)=>{const id=codes.get(slots[i]);s.value=all.some(x=>x.id===id)?id:['CHN','USA','DEU'][i];s.onchange=()=>render(true)});
- render(false);
+ watchYear(()=>render(true));render(false);
 }

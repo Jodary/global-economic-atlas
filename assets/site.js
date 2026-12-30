@@ -7,7 +7,7 @@ const db=new Map(countries.map(x=>[x.id,{...x,path:x.region+'/'+x.name+'.html',.
 for(const [id,x] of Object.entries(profiles)) if(x.parent)db.set(id,{id,...x});
 const all=countries.map(x=>db.get(x.id));
 const children=x=>[...db.values()].filter(y=>y.parent===x.id);
-const link=(x,txt=esc(x.name))=>`<a href="${esc(base+x.path)}">${txt}</a>`;
+const link=(x,txt=esc(x.name))=>`<a href="${esc(base+x.path+'?year='+year)}">${txt}</a>`;
 const source=(name,url)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)}</a>`;
 const priority=x=>focusList.includes(x.id);
 const tags=x=>(x.sectors||[]).map(s=>s[0]);
@@ -17,12 +17,68 @@ const digits=(n,d=2)=>n.toLocaleString('zh-CN',{maximumFractionDigits:d});
 const usd=n=>n==null?'—':n>=1e12?digits(n/1e12)+' 万亿':n>=1e8?digits(n/1e8)+' 亿':digits(n/1e4)+' 万';
 const percent=n=>n==null?'—':digits(n,2)+'%';
 const pop=n=>n==null?'—':n>=1e8?digits(n/1e8)+' 亿':n>=1e4?digits(n/1e4)+' 万':digits(n);
-const metrics={gdp:['GDP 总量',usd,[1e10,1e11,5e11,2e12],['< 100 亿','100 亿','1,000 亿','5,000 亿','2 万亿以上'],'美元'],growth:['实际增速',percent,[0,2,4,6],['< 0%','0%','2%','4%','6% 以上'],''],industry:['工业占比',percent,[15,25,35,45],['< 15%','15%','25%','35%','45% 以上'],'']};
-const wb=[['GDP（现价美元）','NY.GDP.MKTP.CD'],['人口','SP.POP.TOTL'],['GDP 实际增速','NY.GDP.MKTP.KD.ZG'],['农林渔业','NV.AGR.TOTL.ZS'],['工业（含建筑业）','NV.IND.TOTL.ZS'],['服务业','NV.SRV.TOTL.ZS']];
-const sources=()=>wb.map(([s,id])=>source(s,'https://data.worldbank.org/indicator/'+id)).join('　');
+const {years,fields,defaultYear,version}=wdi;
+const byKey=Object.fromEntries(fields.map(f=>[f[0],f]));
+const groups=[...new Set(fields.map(f=>f[4]))];
+const period=years[0]+'–'+years.at(-1);
+const requestedYear=Number(new URLSearchParams(location.search).get('year'));
+let year=years.includes(requestedYear)?requestedYear:defaultYear;
+function setYear(value){
+ year=value;
+ for(const x of all)for(const [k] of fields)x[k]=x.series[k][years.indexOf(year)];
+}
+setYear(year);
+function yearChoice(){
+ return `<label class="year">数据年份 <select aria-label="数据年份" id="year">${years.slice().reverse().map(y=>`<option ${year===y?'selected':''} value="${y}">${y} 年</option>`).join('')}</select></label>`;
+}
+function syncLinks(){
+ for(const a of $$('a[href]')){
+   if(!/^[^:#?]+\.html(?:[?#]|$)/.test(a.getAttribute('href')))continue;
+   const href=a.getAttribute('href');
+   const url=new URL(a.href);
+   url.searchParams.set('year',year);
+   a.setAttribute('href',href.split(/[?#]/)[0]+url.search+url.hash);
+ }
+}
+function watchYear(render){
+ $('#year').onchange=e=>{
+   setYear(Number(e.target.value));
+   if(location.protocol.startsWith('http')){
+     const url=new URL(location.href);
+     url.searchParams.set('year',year);
+     history.replaceState(null,'',url);
+   }
+   render();
+   syncLinks();
+ };
+}
+const metrics={
+ gdp:['GDP 总量',usd,[1e10,1e11,5e11,2e12],['< 100 亿','100 亿','1,000 亿','5,000 亿','2 万亿以上'],'美元'],
+ perCapita:['人均 GDP',n=>n==null?'—':digits(n,0),[2000,5000,15000,40000],['< 2,000','2,000','5,000','15,000','40,000 以上'],'美元'],
+ growth:['实际增速',percent,[0,2,4,6],['< 0%','0%','2%','4%','6% 以上'],''],
+ pop:['人口',pop,[1e6,1e7,5e7,1e8],['< 100 万','100 万','1,000 万','5,000 万','1 亿以上'],'人'],
+ industry:['工业占比',percent,[15,25,35,45],['< 15%','15%','25%','35%','45% 以上'],'']
+};
+const fieldLabel=([,,label,unit])=>label+(unit==='%'?'':' / '+unit);
+const indicatorURL=(k,x)=>'https://data.worldbank.org/indicator/'+byKey[k][1]+(x?'?locations='+x.iso:'');
+const sources=x=>fields.map(f=>source(fieldLabel(f),indicatorURL(f[0],x))).join('　');
+function format(k,n){
+ if(n==null)return '—';
+ if(k==='pop')return pop(n);
+ if(['gdp','exports','imports'].includes(k))return usd(n);
+ return byKey[k][3].includes('%')?percent(n):digits(n);
+}
+const suspect=(k,n)=>n!=null&&((k==='life'&&n<45)||(k==='investment'&&n<0));
+function valueCell(x,k,y=year){
+ const n=x.series[k][years.indexOf(y)];
+ const flag=suspect(k,n);
+ return format(k,n)+(flag?' <span class="flag" title="原始值异常，待核实">待核实</span>':'');
+}
+const methods='金额按现价美元计，购买力平价指标按现价国际元计。人均 GDP 直接采用世界银行公布值。实际 GDP 增速按不变价计算。制造业已计入工业，三大产业增加值占比之和可能不等于 100%。进出口包括货物和服务。失业率采用国际劳工组织模型估计。';
+const gaps='「—」表示当年缺数。预期寿命低于 45 岁或资本形成总额为负时，保留原值并标注待核实。';
 const nav=[['map','index.html','世界地图'],['summary','汇总.html','国家汇总'],['industries','产业.html','产业名录'],['companies','企业.html','重点企业'],['compare','对比.html','国家对比'],['plan','编制计划.html','编制计划']];
 const logo='<svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="16" cy="16" r="14"/><ellipse cx="16" cy="16" rx="7" ry="14"/><path d="M2 16h28M5 8q11 5 22 0M5 24q11-5 22 0"/><circle cx="22" cy="10" r="3.6" fill="#df9144" stroke="white"/></svg>';
-document.body.innerHTML=`<header><div class="wrap"><a class="brand" href="${base}index.html">${logo}全球经济发展名录</a><nav>${nav.map(([id,path,title])=>`<a class="${page===id?'active':''}" href="${base+path}">${title}</a>`).join('')}</nav></div></header><main class="wrap"></main><footer class="wrap">全球经济发展名录　/　2024 年跨国数据 · 世界银行 WDI　<a href="${base}编制计划.html#sources">数据来源与范围</a></footer>`;
+document.body.innerHTML=`<header><div class="wrap"><a class="brand" href="${base}index.html">${logo}全球经济发展名录</a><nav>${nav.map(([id,path,title])=>`<a class="${page===id?'active':''}" href="${base+path}">${title}</a>`).join('')}</nav></div></header><main class="wrap"></main><footer class="wrap">全球经济发展名录　/　${period} 年跨国数据 · 世界银行 WDI　<a href="${base}编制计划.html#sources">数据来源与范围</a></footer>`;
 const main=$('main');
 function searchBox(){return `<label class="search"><svg viewBox="0 0 24 24" width="18" stroke="currentColor" stroke-width="2" fill="none"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="搜索国家、地区、产业或企业" placeholder="搜索国家、地区、产业或企业"></label>`}
 function filters(){return `<div class="regions">${['全球',...regions].map((r,i)=>`<button class="${i?'':'on'}" data-r="${r}">${r}</button>`).join('')}</div>`}
@@ -45,8 +101,8 @@ function nameLayout(width,height,size,boxes=[]){
  };
 }
 function mapPage(){
- main.innerHTML=`<section class="intro"><div><div class="kicker">ECONOMIC ATLAS　 /　 2024</div><h1>世界经济地图</h1><p>点击国家浏览省市和经济概况。滚轮缩放，拖动平移。</p></div>
- <div class="switch">${Object.entries(metrics).map(([k,[label]])=>`<button class="${k==='gdp'?'on':''}" data-key="${k}">${label}</button>`).join('')}</div></section>
+ main.innerHTML=`<section class="intro"><div><div class="kicker">ECONOMIC ATLAS　 /　 ${period}</div><h1>世界经济地图</h1><p>点击国家浏览省市和经济概况。滚轮缩放，拖动平移。</p></div>
+ <div class="mapOptions">${yearChoice()}<div class="switch">${Object.entries(metrics).map(([k,[label]])=>`<button class="${k==='gdp'?'on':''}" data-key="${k}">${label}</button>`).join('')}</div></div></section>
  <section class="layout"><article class="atlas">${filters()}<div id="viewport">${worldSVG}<div class="controls"><button aria-label="放大" title="放大">+</button><button aria-label="缩小" title="缩小">−</button><button aria-label="复位" title="复位">⟲</button></div><div id="tip" hidden></div></div><div id="legend"></div></article>
  <aside>${searchBox()}<div class="listHead"></div><div id="list"></div></aside></section>
  <section class="trail"><div><b>区域研究样本</b><small>产业与企业资料已收录中国、广东和深圳样本</small></div><div>${['CHN','CN-GD','CN-GD-SZ'].map(k=>link(db.get(k))).join(' <span>→</span> ')} </div><a class="more" href="汇总.html">全部 ${all.length} 国</a></section>`;
@@ -73,8 +129,8 @@ function mapPage(){
  function listing(){
    const q=$('input').value.trim();
    const results=[...db.values()].filter(x=>(region==='全球'||x.region===region||(!x.region&&region===ancestor(x).region))&&(!x.parent||q)&&matches(x,q)).sort(compare(key));
-   $('.listHead').innerHTML=`<b>${q?'匹配结果':region+' · 国家'} ${results.length}</b><span>${metrics[key][0]}${key==='gdp'?' / 美元':''} ↓</span>`;
-   $('#list').innerHTML=results.map((x,i)=>`<a data-id="${x.id}" href="${esc(x.path)}"><small>${String(i+1).padStart(2,'0')}</small><strong>${esc(x.name)}</strong><span>${x.parent?'地方档案':metrics[key][1](x[key])}</span></a>`).join('')||'<p>没有匹配项，请切换到全球或更换关键词。</p>';
+   $('.listHead').innerHTML=`<b>${q?'匹配结果':region+' · 国家'} ${results.length}</b><span>${metrics[key][0]}${metrics[key][4]?' / '+metrics[key][4]:''} ↓</span>`;
+   $('#list').innerHTML=results.map((x,i)=>`<a data-id="${x.id}" href="${esc(x.path)}?year=${year}"><small>${x[key]==null?'—':String(i+1).padStart(2,'0')}</small><strong>${esc(x.name)}</strong><span>${x.parent?'地方档案':metrics[key][1](x[key])}</span></a>`).join('')||'<p>没有匹配项，请切换到全球或更换关键词。</p>';
    $('#list').scrollTop=0;
  }
  function position(){
@@ -141,40 +197,103 @@ function mapPage(){
   tip.innerHTML=`<b>${esc(x.name)}</b>　${x.id}<br>${metrics[key][0]}　${x[key]==null?'暂无数据':metrics[key][1](x[key])+metrics[key][4]}`;
   tip.hidden=false;tip.style.left=Math.min(rect.width-tip.offsetWidth-6,e.clientX-rect.left+12)+'px';tip.style.top=Math.max(0,e.clientY-rect.top-tip.offsetHeight-10)+'px'
  };
- svg.onpointerup=e=>{if(drag?.ptr!==e.pointerId)return;const {id,moved}=drag;drag=null;if(id&&!moved)location.href=db.get(id).path};
+ svg.onpointerup=e=>{if(drag?.ptr!==e.pointerId)return;const {id,moved}=drag;drag=null;if(id&&!moved)location.href=db.get(id).path+'?year='+year};
  svg.onpointercancel=()=>{drag=null}; svg.onpointerleave=()=>highlight('');
+ watchYear(()=>{tip.hidden=true;paint()});
  const r=decodeURIComponent(location.hash.slice(1));go(regions.includes(r)?r:'全球')
 }
 function ancestor(x){while(x.parent)x=db.get(x.parent);return x}
 
+function exportData(data){
+ const header=['国家','三字码','大洲','年度',...fields.map(f=>f[2]+'（'+f[3]+'）'),'待核实指标','来源','数据版本'];
+ const rows=data.flatMap(x=>years.map((y,i)=>[x.name,x.id,x.region,y,...fields.map(([k])=>x.series[k][i]),
+    fields.filter(([k])=>suspect(k,x.series[k][i])).map(f=>f[2]).join('、'),'世界银行 WDI',version]));
+ const csv=[header,...rows].map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+ const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+ const a=document.createElement('a');
+ a.download='国家宏观数据-'+period+'.csv';a.href=url;a.click();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 function summaryPage(){
- main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY DIRECTORY　 /　 2024</div><h1>国家汇总</h1><p>${all.length} 个国家　 /　 ${all.filter(x=>x.gdp!=null).length} 个有 GDP 数据　 /　 ${all.filter(x=>x.sectors?.length).length} 个有产业资料　 /　 ${all.filter(priority).length} 个拟重点研究</p></div>${searchBox()}</section>
- <section class="sheet"><div class="toolbar">${filters()}<select aria-label="研究范围"><option>全部档案</option><option>拟重点研究</option><option>已有产业资料</option><option>待补产业</option></select></div>
- <div class="scroll"><table><thead><tr>${[['name','国家'],['region','大洲'],['gdp','GDP / 美元'],['growth','实际增速'],['pop','人口'],['industry','工业占比']].map(([k,t])=>`<th><button data-sort="${k}">${t}</button></th>`).join('')}<th>产业 / 企业</th><th>档案进度</th></tr></thead><tbody></tbody></table></div><p id="count"></p></section>`;
+ const views={'常用指标':['gdp','growth','perCapita','pop','industry']};
+ for(const g of groups)views[g]=fields.filter(f=>f[4]===g).map(f=>f[0]);
+ main.innerHTML=`<section class="intro"><div><div class="kicker">COUNTRY DIRECTORY　 /　 ${period}</div><h1>国家汇总</h1><p id="scope"></p></div>${searchBox()}</section>
+ <section class="sheet"><div class="toolbar">${filters()}<select id="scopeFilter" aria-label="研究范围"><option>全部档案</option><option>拟重点研究</option><option>已有产业资料</option><option>待补产业</option></select></div>
+ <div class="dataOptions">${yearChoice()}<select aria-label="指标分组" id="group">${Object.keys(views).map(g=>'<option>'+g+'</option>').join('')}</select><button id="download">下载筛选国家的十年数据 ↓ CSV</button></div>
+ <div class="scroll"><table><thead></thead><tbody></tbody></table></div><p id="count"></p></section>`;
  let region='全球',key='gdp',direction=-1;
  function render(){
-  const q=$('input').value.trim(),i=$('select').selectedIndex;
+  const q=$('input').value.trim(),i=$('#scopeFilter').selectedIndex;
   const data=all.filter(x=>(region==='全球'||x.region===region)&&[true,priority(x),x.sectors?.length,!x.sectors?.length][i]&&(!q||matches(x,q)||[...db.values()].some(y=>y.parent&&ancestor(y).id===x.id&&matches(y,q))));
+  const columns=views[$('#group').value];
+  const labels={industry:'工业占比（含建筑业）',manufacturing:'其中，制造业占比',agri:'农林牧渔业占比',services:'服务业占比'};
+  const headers=[['name','国家'],['region','大洲'],...columns.map(k=>[k,labels[k]||fieldLabel(byKey[k])])];
+  $('#scope').textContent=year+' 年 · '+all.length+' 个国家，'+all.filter(x=>x.gdp!=null).length+' 个有 GDP 数据，'+all.filter(x=>x.sectors?.length).length+' 个有产业资料';
+  $('thead').innerHTML='<tr>'+headers.map(([k,t])=>`<th><button data-sort="${k}">${t}</button></th>`).join('')+'<th>产业 / 企业</th><th>档案进度</th></tr>';
   data.sort((a,b)=>a[key]==null?b[key]==null?0:1:b[key]==null?-1:direction*(typeof a[key]==='string'?a[key].localeCompare(b[key],'zh'):a[key]-b[key]));
-  $$('[data-sort]').forEach(b=>b.dataset.arrow=b.dataset.sort===key?direction<0?' ↓':' ↑':' ↕');
-  $('tbody').innerHTML=data.map(x=>`<tr><td>${link(x)}${priority(x)?'<em>重点</em>':''}</td><td>${x.region}</td><td>${usd(x.gdp)}</td><td>${percent(x.growth)}</td><td>${pop(x.pop)}</td><td>${percent(x.industry)}</td><td>${x.sectors?esc(tags(x).join('、'))+'<br><small>'+esc(companies(x).map(y=>y[0]).join('、'))+'</small>':'—'}</td><td>${esc(x.status||'待补产业')}</td></tr>`).join('')||'<tr><td colspan="8">没有匹配国家，请修改筛选条件。</td></tr>';
-  $('#count').textContent='共 '+data.length+' 个国家　 ·　 工业含建筑业，占比以 GDP 为分母。破折号表示缺数或尚未录入。';
-  $('.scroll').scrollTop=0
+  $$('[data-sort]').forEach(b=>{
+    b.dataset.arrow=b.dataset.sort===key?direction<0?' ↓':' ↑':' ↕';
+    b.onclick=()=>{direction=key===b.dataset.sort?-direction:['name','region'].includes(b.dataset.sort)?1:-1;key=b.dataset.sort;render()};
+  });
+  $('tbody').innerHTML=data.map(x=>`<tr><td>${link(x)}${priority(x)?'<em>重点</em>':''}</td><td>${x.region}</td>${columns.map(k=>'<td>'+valueCell(x,k)+'</td>').join('')}<td class="research">${x.sectors?esc(tags(x).join('、'))+'<br><small>'+esc(companies(x).map(y=>y[0]).join('、'))+'</small>':'—'}</td><td>${esc(x.status||'待补产业')}</td></tr>`).join('')||`<tr><td colspan="${headers.length+2}">没有匹配国家，请修改筛选条件。</td></tr>`;
+  $('#count').textContent='共 '+data.length+' 个国家。产业占比以 GDP 为分母。'+gaps;
+  $('#download').disabled=!data.length;
+  $('#download').onclick=()=>exportData(data);
+  $('.scroll').scrollTop=0;
  }
- $$('[data-sort]').forEach(b=>b.onclick=()=>{direction=key===b.dataset.sort?-direction:['name','region'].includes(b.dataset.sort)?1:-1;key=b.dataset.sort;render()});
  $$('[data-r]').forEach(b=>b.onclick=()=>{$('.regions .on').classList.remove('on');b.classList.add('on');region=b.dataset.r;render()});
- $('input').oninput=render;$('select').onchange=render;render()
+ $('#group').onchange=()=>{key=views[$('#group').value][0];direction=-1;$('.scroll').scrollLeft=0;render()};
+ $('input').oninput=render;$('#scopeFilter').onchange=render;watchYear(render);render();
+}
+function economics(x){
+ const lead=['gdp','perCapita','growth','pop','inflation','unemployment'];
+ const panel=$('#economics');
+ panel.innerHTML=`<div class="subhead"><h2>经济概况</h2>${yearChoice()}</div>
+ <div id="snapshot"></div>
+ <div class="trendHead"><h3>${period} 年走势</h3><select id="trendKey" aria-label="趋势指标">${fields.map(f=>`<option value="${f[0]}">${fieldLabel(f)}</option>`).join('')}</select></div>
+ <small>点击年份查看当年概况。缺失年份不连线，窄屏可左右滑动。</small>
+ <div id="trend"></div><div id="structure"></div>
+ <small>${methods}${gaps}</small>
+ <details><summary>世界银行 WDI · 指标来源（${version}）</summary>${sources(x)}</details>`;
+ function trend(){
+  const k=$('#trendKey').value, series=x.series[k], valid=series.filter(n=>n!=null);
+  if(!valid.length){
+    $('#trend').innerHTML='<p>该指标在所列年份均无数据。</p>';return;
+  }
+  const lo=Math.min(...valid),hi=Math.max(...valid);
+  const px=i=>i*84+42,py=n=>hi===lo?63:111-(n-lo)/(hi-lo)*96;
+  const path=series.map((n,i)=>n==null?'':(series[i-1]==null?'M':'L')+px(i)+' '+py(n)).join(' ');
+  const dots=series.map((n,i)=>n==null?'':`<circle cx="${px(i)}" cy="${py(n)}" r="4" fill="${years[i]===year?'#be681f':'#11655d'}"><title>${years[i]} · ${format(k,n)}</title></circle>`).join('');
+  const zero=lo<0&&hi>0?`<path stroke="#98adaa" stroke-dasharray="4 4" d="M0 ${py(0)}h840"/>`:'';
+  $('#trend').innerHTML=`<div class="chart"><svg viewBox="0 0 840 126" aria-hidden="true">
+    <rect x="${px(years.indexOf(year))-42}" width="84" height="126" fill="#faf0dd"/>
+    ${zero}<path fill="none" stroke="#11655d" stroke-width="2.6" d="${path}"/>${dots}</svg>
+    <div class="points">${years.map(y=>`<button data-year="${y}" aria-pressed="${year===y}">${y}<b>${valueCell(x,k,y)}</b></button>`).join('')}</div></div>`;
+  const graph=$('#trend');
+  graph.scrollLeft=graph.scrollWidth*(years.indexOf(year)+0.5)/years.length-graph.clientWidth/2;
+  $$('.points button').forEach(b=>b.onclick=()=>{$('#year').value=b.dataset.year;$('#year').dispatchEvent(new Event('change'))});
+ }
+ function render(){
+  const count=fields.filter(([k])=>x[k]!=null).length;
+  const differs=x.gdp&&x.pop&&x.perCapita&&Math.abs(x.gdp/x.pop/x.perCapita-1)>0.0001;
+  $('#snapshot').innerHTML=`<small>世界银行 WDI　·　${year} 年有 ${count} / ${fields.length} 项数据</small>
+   ${differs?'<p class="note">本年人均 GDP 采用世界银行公布值，与本页 GDP 除以总人口的结果不同。</p>':''}
+   ${count?'':'<p>世界银行在所选年份没有该国的指标记录。</p>'}
+   <div class="stats">${lead.map(k=>`<div>${fieldLabel(byKey[k])}<b>${valueCell(x,k)}</b></div>`).join('')}</div>`;
+  $('#structure').innerHTML=`<h3>行业增加值占 GDP 比重</h3>
+   ${fields.filter(f=>f[4]==='产业增加值').map(([k,,label])=>`<div class="bar ${k==='manufacturing'?'subset':''}"><span>${label}</span><div><i style="width:${Math.min(100,x[k]??0)}%"></i></div><b>${valueCell(x,k)}</b></div>`).join('')}
+   <div class="extra">${['经济规模','人口与发展','贸易与投资'].map(g=>`<div><h3>${g==='经济规模'?'购买力平价':g}</h3>${fields.filter(f=>f[4]===g&&!lead.includes(f[0])).map(f=>`<div class="reading"><span>${fieldLabel(f)}</span><b>${valueCell(x,f[0])}</b></div>`).join('')}</div>`).join('')}</div>`;
+  trend();
+ }
+ $('#trendKey').onchange=trend;
+ watchYear(render);render();
 }
 function detail(x){
  let crumbs=[],y=x;
  while(y.parent){y=db.get(y.parent);crumbs.unshift(link(y))}
  const sub=children(x),root=ancestor(x);
  const mapRegion=!x.parent||x.parent===root.id;
- const statistics=`<section class="panel"><div class="subhead"><h2>经济概况</h2><small>2024 年 · 世界银行</small></div>
- <div class="stats">${[['GDP / 现价美元',usd(x.gdp)],['实际 GDP 增速',percent(x.growth)],['总人口 / 人',pop(x.pop)]].map(([t,n])=>`<div>${t}<b>${n}</b></div>`).join('')}</div><h3>行业增加值占 GDP 比重</h3>
- ${[['农林渔业',x.agri],['工业（含建筑业）',x.industry],['服务业',x.services]].map(([t,n])=>`<div class="bar"><span>${t}</span><div><i style="width:${Math.min(100,n??0)}%"></i></div><b>${percent(n)}</b></div>`).join('')}
- <small>各项独立统计，合计可能不等于 100%。缺失项用「—」标记。</small>
- <details><summary>查看指标来源</summary>${sources()}</details></section>`;
+ const statistics='<section class="panel" id="economics"></section>';
  const study=x.sectors?`<section class="panel"><div class="subhead"><h2>支柱产业研究</h2><small>${x.year} 年 · ${esc(x.status)}</small></div><p>${esc(x.intro)} <a href="#s1">[1]</a></p>
  ${x.sectors.map(([name,value,desc,n])=>`<div class="sector"><h3>${esc(name)} <span>${esc(value)}</span></h3><p>${esc(desc)} <a href="#s${n}">[${n}]</a></p></div>`).join('')}
  <h2 class="company">重点企业</h2>${companies(x).map(([name,en,sector,role,url])=>`<div class="firm"><b>${source(name,url)} <small>${esc(en)}</small></b><span>${esc(sector)} · ${esc(role)}</span></div>`).join('')}
@@ -186,6 +305,7 @@ function detail(x){
  <section class="intro"><div><div class="kicker">${esc(x.id)}　 /　 ${esc(x.en||'地方经济档案')}</div><h1>${esc(x.name)}${priority(x)?'<em>拟重点研究</em>':''}</h1></div>
  ${sub.length?`<div class="drill">下级地区　${sub.map(y=>link(y,esc(y.name)+'')).join('　')}</div>`:''}</section>
  ${mapRegion?'<section id="countryMap" class="panel">正在载入地区地图…</section>':''}${x.parent?'':statistics}${study}`;
+ if(!x.parent)economics(x);
  if(mapRegion){
   const script=document.createElement('script');
   script.src=base+'assets/regions/'+root.id+'.js';
@@ -408,7 +528,8 @@ function plan(){
  <p>国家页的地区边界与地名来自 ${source('Natural Earth 1:10m','https://www.naturalearthdata.com/downloads/10m-cultural-vectors/')}、${source('阿里云 DataV 地图选择器','https://datav.aliyun.com/portal/school/atlas/area_selector')}，城镇点位另参考 ${source('GeoNames','https://www.geonames.org/export/')}（${source('CC BY 4.0','https://creativecommons.org/licenses/by/4.0/')}）。数据按国家拆分，简化边界并整理中文名。各地行政层级和资料年份不同，部分区划沿用旧版，城市点位不代表完整辖区。地区颜色仅用于导航。</p>
  <p>首版采用联合国 193 个会员国与 2 个观察员国，教廷条目以梵蒂冈展示。按六个有人常住的大洲归档，中美洲与加勒比归北美洲，俄罗斯归欧洲，土耳其、塞浦路斯归亚洲。地图边界只用于导航，未单列的地区不单独统计。</p>
  <p>${source('会员国','https://www.un.org/en/about-us/member-states')}　${source('观察员国','https://www.un.org/en/about-us/non-member-states')}　${source('联合国 M49','https://unstats.un.org/unsd/methodology/m49/overview/')}</p>
- <p>世界银行 World Development Indicators，2024 年数据，接口版本日期 2026-12-16。现价美元用于比较经济规模，实际增速以不变价计算。工业包含建筑业。按各来源统计范围展示，未加总其他地区数据。</p><p>${sources()}</p>
+ <p>世界银行 World Development Indicators，${period} 年数据，接口版本日期 ${version}。默认展示 ${defaultYear} 年。${methods}${gaps}按各来源统计范围展示，未加总其他地区数据。</p><p>${sources()}</p>
  <p>底图采用 ${source('Natural Earth','https://www.naturalearthdata.com/about/terms-of-use/')}（经 ${source('world-atlas 2.0.2','https://github.com/topojson/world-atlas')} 转换），Natural Earth I 投影。部分小国用圆点表示，放大后可分辨。国家索引和定位参考 ${source('world-countries 5.1.0','https://github.com/mledoze/countries')}（${source('ODbL 1.0','https://opendatacommons.org/licenses/odbl/1-0/')}），中文名称经本地化整理。世界银行指标遵循${source('原数据使用条款','https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets')}。</p></article>`
 }
 if(page==='map')mapPage();else if(page==='summary')summaryPage();else if(page==='plan')plan();else if(page==='companies'||page==='industries')catalog(page==='companies');else if(page==='compare')comparison();else detail(db.get(page));
+syncLinks();
